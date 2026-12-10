@@ -1,0 +1,28 @@
+# Backend Framework
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+
+# Database
+sqlalchemy
+alembic
+psycopg[binary]
+
+# Redis
+redis
+
+# Kafka
+confluent-kafka
+
+# CV Processing
+python-multipart
+pypdf
+python-docx
+
+# Scoring
+scikit-learn
+
+# Testing
+pytest
+httpx
