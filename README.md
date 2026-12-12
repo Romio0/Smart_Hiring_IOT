@@ -1,32 +1,40 @@
-# Smart Hiring System
+﻿# Smart Hiring System
 
-An event-driven Smart Hiring platform that evaluates
-job candidates, calculates suitability scores,
-and ranks applicants in real time.
+An event-driven Smart Hiring platform that evaluates job candidates, calculates suitability scores, and ranks applicants in real time.
 
 ## Technology Stack
 
-- Python
-- FastAPI
-- PostgreSQL
-- Apache Kafka
-- Redis
-- Scikit-learn
-- Docker Compose
-- HTML / CSS / JavaScript
+- Backend: Go
+- Database: PostgreSQL 16
+- Message Broker: Apache Kafka 3.9.1
+- Cache and Real-time Ranking: Redis 7
+- Frontend: HTML, CSS, Vanilla JavaScript
+- Infrastructure: Docker Compose
+- API Contract: REST API v1
+- Development Environment: Windows, PowerShell, VS Code, Docker Desktop
+
+Python may be used for development, testing, and utility scripts. It is not the backend runtime.
 
 ## Project Structure
 
-- backend/: Backend application
-- frontend/: User interface
-- contracts/: Shared data contracts
-- infra/: Infrastructure configuration
-- scripts/: Utility and testing scripts
-- docs/: Project documentation
+- `backend/`: Go backend application
+- `contracts/`: Official API and shared contracts
+- `frontend/`: Recruiter dashboard
+- `infra/`: Docker Compose infrastructure
+- `scripts/`: Development and testing utilities
+- `docs/`: Architecture and setup documentation
 
-## Setup
+## API Contract
 
-Setup instructions will be added during development.
+The official API specification is:
+
+`contracts/smart-hiring-api-v1.md`
+
+All components must follow this contract.
+
+## Local Development
+
+See `docs/development-setup.md` for environment setup and execution instructions.
 
 ## Team Members
 

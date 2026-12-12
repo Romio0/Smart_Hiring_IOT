@@ -1,44 +1,31 @@
-# Smart Hiring IoT – Development Environment Setup
+# Smart Hiring System - Development Setup
 
 ## 1. Overview
 
-This guide explains how to set up the shared development environment for the Smart Hiring IoT project.
+This guide describes the shared development environment for the Smart Hiring System.
 
-All team members must follow the same setup to ensure consistent configurations and avoid integration issues.
-
-The project infrastructure uses Docker Compose to run:
-
-- PostgreSQL 16 – Database.
-- Redis 7 – Caching and leaderboard.
-- Apache Kafka 3.9.1 – Message broker.
+The infrastructure runs through Docker Compose. Backend development uses Go on Windows.
 
 ## 2. Prerequisites
 
-Install the following tools:
+Install the following:
 
-| Tool | Requirement |
+| Tool | Purpose |
 |---|---|
-| Git | Latest stable version |
-| Python | 3.12.x |
-| VS Code | Latest stable version |
-| Docker Desktop | Linux Containers with WSL 2 backend |
-| WSL | WSL 2 |
-| Ubuntu | Ubuntu 24.04 LTS recommended |
+| Git | Version control |
+| Go | Backend development |
+| Docker Desktop | Run infrastructure |
+| VS Code | Code editor |
+| PowerShell | Windows terminal |
+| Python 3 | Optional utility and testing scripts |
 
-### Windows Setup
+Docker Desktop must be running with Linux containers enabled.
 
-1. Install WSL 2.
-2. Install Ubuntu 24.04.
-3. Install Docker Desktop.
-4. Enable Docker Desktop WSL Integration for Ubuntu.
-5. Install VS Code.
-6. Install the VS Code WSL extension.
+Verify installations in PowerShell:
 
-Open Ubuntu and verify:
-
-```bash
+```powershell
 git --version
-python3 --version
+go version
 docker --version
 docker compose version
 docker ps
@@ -46,220 +33,135 @@ docker ps
 
 ## 3. Clone the Repository
 
-Open Ubuntu Terminal:
-
-```bash
-mkdir -p ~/projects
-cd ~/projects
-
+```powershell
 git clone https://github.com/Romio0/Smart_Hiring_IOT.git
-
 cd Smart_Hiring_IOT
-```
-
-Open the project:
-
-```bash
 code .
 ```
 
 ## 4. Configure Environment Variables
 
-Create a local environment file:
+Create the local environment file:
 
-```bash
-cp .env.example .env
+```powershell
+Copy-Item .env.example .env
 ```
 
-Important:
+Do not commit `.env`. It contains local configuration.
 
-- Never commit `.env`.
-- Do not upload passwords or API keys.
-- `.env.example` is the shared configuration template.
-- Each developer uses their own local `.env`.
+## 5. Start Infrastructure
 
-## 5. Configure Python Environment
+Validate the Docker Compose configuration:
 
-Create a virtual environment:
-
-```bash
-python3 -m venv .venv
-```
-
-Activate it:
-
-```bash
-source .venv/bin/activate
-```
-
-Install project dependencies when the backend requirements are finalized:
-
-```bash
-pip install -r backend/requirements.txt
-```
-
-## 6. Start Infrastructure Services
-
-From the project root:
-
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml config
 ```
 
-Start the services:
+Start services:
 
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml up -d
 ```
 
-Check their status:
+Check service status:
 
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml ps
 ```
 
-All three services should become healthy.
-
-## 7. Initialize Kafka Topics
+## 6. Initialize Kafka Topics
 
 Run:
 
-```bash
-chmod +x scripts/init-kafka-topics.sh
+```powershell
+docker compose --env-file .env -f infra/docker-compose.yml exec kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic applications --partitions 24 --replication-factor 1 --bootstrap-server kafka:29092
 
-./scripts/init-kafka-topics.sh
+docker compose --env-file .env -f infra/docker-compose.yml exec kafka /opt/kafka/bin/kafka-topics.sh --create --if-not-exists --topic rescore --partitions 1 --replication-factor 1 --bootstrap-server kafka:29092
 ```
 
-The script initializes:
+## 7. Verify Infrastructure
 
-| Topic | Partitions |
-|---|---:|
-| applications | 24 |
-| rescore | 1 |
+PostgreSQL:
 
-The script uses `--if-not-exists` to avoid recreating existing topics.
-
-## 8. Verify Infrastructure
-
-### PostgreSQL
-
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml exec postgres pg_isready -U smart_hiring -d smart_hiring
 ```
 
-Expected result:
+Redis:
 
-```text
-accepting connections
-```
-
-### Redis
-
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml exec redis redis-cli ping
 ```
 
-Expected result:
+Kafka:
 
-```text
-PONG
-```
-
-### Kafka
-
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml exec kafka /opt/kafka/bin/kafka-topics.sh --list --bootstrap-server kafka:29092
 ```
 
-Expected topics:
+## 8. Connection Configuration
 
-```text
-applications
-rescore
-```
+When the backend runs directly on Windows:
 
-## 9. Connection Configuration
+- PostgreSQL: `localhost:5432`
+- Redis: `localhost:6379`
+- Kafka: `localhost:9092`
 
-### Backend running directly in Ubuntu / WSL
+When the backend runs inside Docker Compose:
 
-| Service | Address |
-|---|---|
-| PostgreSQL | localhost:5432 |
-| Redis | localhost:6379 |
-| Kafka | localhost:9092 |
+- PostgreSQL: `postgres:5432`
+- Redis: `redis:6379`
+- Kafka: `kafka:29092`
 
-Use the corresponding host connection variables in `.env`.
+Do not use `localhost` to connect from one container to another.
 
-### Backend running inside Docker
+## 9. Backend
 
-| Service | Address |
-|---|---|
-| PostgreSQL | postgres:5432 |
-| Redis | redis:6379 |
-| Kafka | kafka:29092 |
+The backend module is located in:
 
-Use the corresponding Docker connection variables in `.env`.
+`backend/`
 
-**Important:** Do not use `localhost` to connect to another container from inside a Docker container.
+After the Go application and its dependencies are implemented, run it from the backend directory using the project's documented run command.
 
 ## 10. Stop Infrastructure
 
-To stop services without deleting persistent data:
+Stop containers without deleting persistent data:
 
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml stop
 ```
 
-To start them again:
+Start them again:
 
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml start
 ```
 
-To remove containers and networks while preserving named volumes:
+Remove containers and network while preserving named volumes:
 
-```bash
+```powershell
 docker compose --env-file .env -f infra/docker-compose.yml down
 ```
 
-**Never use `docker compose down -v` unless you intentionally want to delete all project infrastructure data.**
+Avoid `down -v` unless you intentionally want to delete database and infrastructure data.
 
 ## 11. Git Workflow
 
-Before starting a task:
+Update the main branch before starting a task:
 
-```bash
+```powershell
 git switch main
 git pull --ff-only origin main
 git switch -c feature/your-task-name
 ```
 
-After completing the task:
-
-```bash
-git add .
-git commit -m "feat: describe your task"
-git push -u origin feature/your-task-name
-```
-
-Create a Pull Request to merge your branch into `main`.
-
-Do not commit directly to `main`.
+Work on your own branch. Push changes and open a Pull Request. Do not commit directly to `main`.
 
 ## 12. Team Rules
 
-1. Every developer must use the shared environment configuration.
-2. Never commit `.env` or local virtual environments.
-3. Never change shared API contracts without team agreement.
-4. Each task must have a GitHub Issue.
-5. Each task must have its own feature branch.
-6. All changes must be submitted through Pull Requests.
-7. Keep Docker Compose configuration consistent across the team.
-
----
-
-**Project:** Smart Hiring IoT
-
-**Environment:** Shared Local Development Environment
-
-**Infrastructure:** PostgreSQL + Redis + Apache Kafka
+1. Follow the official API contract.
+2. Do not commit `.env` or local secrets.
+3. Do not change shared contracts without team agreement.
+4. Keep Docker Compose infrastructure consistent.
+5. Use separate branches for assigned tasks.
+6. Test changes before opening a Pull Request.
