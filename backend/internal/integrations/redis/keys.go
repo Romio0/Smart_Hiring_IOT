@@ -8,9 +8,11 @@ import (
 )
 
 const (
-	KeyJobsIDs   = "jobs:ids"
-	KeyJobsOpen  = "jobs:open"
-	ClosedJobTTL = 7 * 24 * time.Hour
+	KeyJobsIDs  = "jobs:ids"
+	KeyJobsOpen = "jobs:open"
+
+	KeyJobsClosed = "jobs:closed_expiry"
+	ClosedJobTTL  = 7 * 24 * time.Hour
 
 	MaxChangeFeedLen = 10000
 
@@ -60,7 +62,7 @@ func JobOwnedKeys(jobID int64) []string {
 }
 
 func CompositeScore(score float64, appliedAt time.Time) float64 {
-	if score < 0 {
+	if math.IsNaN(score) || score < 0 {
 		score = 0
 	}
 	if score > 100 {
@@ -78,8 +80,10 @@ func CompositeScore(score float64, appliedAt time.Time) float64 {
 
 	return float64((10000-scoreInt)*scoreStride + relMs)
 }
+
 func ScoreBucket(score float64) string {
-	if score < 0 {
+
+	if math.IsNaN(score) || score < 0 {
 		return ScoreBuckets[0]
 	}
 	idx := int(score / 10)

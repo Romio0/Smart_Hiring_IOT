@@ -12,7 +12,6 @@ type Store struct {
 	rdb *goredis.Client
 }
 
-
 func New(ctx context.Context, redisURL string) (*Store, error) {
 	if redisURL == "" {
 		redisURL = "redis://localhost:6379/0"
