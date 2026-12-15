@@ -1,4 +1,4 @@
-﻿# Smart Hiring System
+# Smart Hiring System
 
 An event-driven Smart Hiring platform that evaluates job candidates, calculates suitability scores, and ranks applicants in real time.
 
