@@ -3,6 +3,7 @@ package redis
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -62,7 +63,6 @@ func (s *Store) GetLeaderboard(ctx context.Context, jobID int64, q LeaderboardQu
 		Entries:       []LeaderboardEntry{},
 	}
 
-	// Fast path: pure Redis slice when no filters and knocked-out candidates are excluded
 	if decisionFilter == "" && len(reqSkills) == 0 && q.MinScore == 0 && !q.IncludeKnockedOut {
 		ids, err := s.rdb.ZRange(ctx, KeyJobRank(jobID), q.Offset, q.Offset+q.Limit-1).Result()
 		if err != nil {
@@ -76,7 +76,6 @@ func (s *Store) GetLeaderboard(ctx context.Context, jobID int64, q LeaderboardQu
 		return resp, nil
 	}
 
-	// Filtered path: stream ranked candidates first, then optionally knocked-out candidates
 	matchedCount := int64(0)
 	needTotal := q.Offset + q.Limit
 
@@ -227,7 +226,7 @@ func (s *Store) fetchAppHashes(ctx context.Context, ids []string) ([]map[string]
 	for i, id := range ids {
 		cmds[i] = pipe.HGetAll(ctx, KeyApp(id))
 	}
-	if _, err := pipe.Exec(ctx); err != nil && err != goredis.Nil {
+	if _, err := pipe.Exec(ctx); err != nil && !errors.Is(err, goredis.Nil) {
 		return nil, fmt.Errorf("pipeline hgetall apps: %w", err)
 	}
 

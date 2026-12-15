@@ -18,6 +18,7 @@ const (
 	ReserveDuplicateEmail ReserveStatus = "DUPLICATE_EMAIL"
 	ReserveJobNotFound    ReserveStatus = "JOB_NOT_FOUND"
 	ReserveJobClosed      ReserveStatus = "JOB_CLOSED"
+	ReserveAppIDConflict  ReserveStatus = "APP_ID_CONFLICT"
 )
 
 type QueuedApplicationInput struct {
@@ -30,8 +31,6 @@ type QueuedApplicationInput struct {
 	AppliedAt     time.Time
 }
 
-// reserveAndQueueScript runs Rules 1, 2, and 8 atomically in a single Redis round-trip.
-//
 // KEYS[1]: jobs:ids
 // KEYS[2]: jobs:open
 // KEYS[3]: job:{id}
@@ -71,6 +70,8 @@ if redis.call('EXISTS', appKey) == 1 then
     if redis.call('HGET', appKey, 'job_id') == jobId then
         return 'REPLAY'
     end
+    -- same application_id already used by a different job: never overwrite it
+    return 'APP_ID_CONFLICT'
 end
 
 -- Check OPEN status and closes_at_ms

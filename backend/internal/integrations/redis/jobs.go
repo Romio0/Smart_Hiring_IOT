@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	goredis "github.com/redis/go-redis/v9"
 )
@@ -15,7 +16,12 @@ var (
 	ErrJobNotFound     = errors.New("job not found")
 	ErrAppNotFound     = errors.New("application not found")
 	ErrInvalidDecision = errors.New("invalid decision")
+	ErrInvalidScore    = errors.New("invalid score (NaN or Inf)")
+	ErrAppJobMismatch  = errors.New("application belongs to a different job")
+	ErrNoteTooLong     = errors.New("decision note too long")
 )
+
+const MaxDecisionNoteLen = 2000
 
 var validDecisions = map[string]struct{}{
 	"NEW":         {},
@@ -32,8 +38,11 @@ type JobSyncConfig struct {
 	RequirementsJSON string
 	WeightsJSON      string
 	TopN             int
-	BlindReview      bool
-	ClosesAt         *time.Time
+
+	BlindReview bool
+
+	BlindReviewUpdate *bool
+	ClosesAt          *time.Time
 }
 
 type JobCounters struct {
@@ -60,7 +69,10 @@ if redis.call('EXISTS', appKey) == 0 then
 end
 
 local oldDecision = redis.call('HGET', appKey, 'decision') or 'NEW'
-redis.call('HSET', appKey, 'decision', newDecision, 'decision_note', note)
+redis.call('HSET', appKey, 'decision', newDecision)
+if note ~= '' then
+    redis.call('HSET', appKey, 'decision_note', note)
+end
 
 local function decField(d)
     if d == 'SHORTLISTED' then return 'shortlisted' end
@@ -95,6 +107,46 @@ redis.call('PUBLISH', pubKey, evt)
 return {'OK', seq, evt}
 `)
 
+var createJobScript = goredis.NewScript(`
+local jobKey  = KEYS[1]
+local idsKey  = KEYS[2]
+local openKey = KEYS[3]
+
+local jobId = ARGV[1]
+
+local created = 0
+if redis.call('EXISTS', jobKey) == 0 then
+    redis.call('HSET', jobKey,
+        'title', ARGV[2],
+        'status', ARGV[3],
+        'version', ARGV[4],
+        'requirements', ARGV[5],
+        'weights', ARGV[6],
+        'top_n', ARGV[7],
+        'blind_review', ARGV[8],
+        'closes_at', ARGV[9],
+        'closes_at_ms', ARGV[10],
+        'change_seq', 0,
+        'received', 0,
+        'scored', 0,
+        'failed', 0,
+        'knocked_out', 0,
+        'queued', 0,
+        'shortlisted', 0,
+        'rejected', 0,
+        'hired', 0,
+        'score_sum', 0
+    )
+    created = 1
+end
+
+redis.call('SADD', idsKey, jobId)
+if redis.call('HGET', jobKey, 'status') == 'OPEN' then
+    redis.call('SADD', openKey, jobId)
+end
+return created
+`)
+
 func (s *Store) SyncCreateJob(ctx context.Context, cfg JobSyncConfig) error {
 	if cfg.Status == "" {
 		cfg.Status = "OPEN"
@@ -117,38 +169,25 @@ func (s *Store) SyncCreateJob(ctx context.Context, cfg JobSyncConfig) error {
 		closesAtMs = cfg.ClosesAt.UTC().UnixMilli()
 	}
 
-	jobIDStr := strconv.FormatInt(cfg.JobID, 10)
-	pipe := s.rdb.TxPipeline()
-	pipe.HSet(ctx, KeyJob(cfg.JobID), map[string]any{
-		"title":        cfg.Title,
-		"status":       strings.ToUpper(cfg.Status),
-		"version":      cfg.Version,
-		"requirements": cfg.RequirementsJSON,
-		"weights":      cfg.WeightsJSON,
-		"top_n":        cfg.TopN,
-		"blind_review": blind,
-		"closes_at":    closesAtStr,
-		"closes_at_ms": closesAtMs,
-		"change_seq":   0,
-		"received":     0,
-		"scored":       0,
-		"failed":       0,
-		"knocked_out":  0,
-		"queued":       0,
-		"shortlisted":  0,
-		"rejected":     0,
-		"hired":        0,
-		"score_sum":    0,
-	})
-	pipe.SAdd(ctx, KeyJobsIDs, jobIDStr)
-	if strings.EqualFold(cfg.Status, "OPEN") {
-		pipe.SAdd(ctx, KeyJobsOpen, jobIDStr)
+	keys := []string{KeyJob(cfg.JobID), KeyJobsIDs, KeyJobsOpen}
+	args := []any{
+		strconv.FormatInt(cfg.JobID, 10),
+		cfg.Title,
+		strings.ToUpper(cfg.Status),
+		strconv.Itoa(cfg.Version),
+		cfg.RequirementsJSON,
+		cfg.WeightsJSON,
+		strconv.Itoa(cfg.TopN),
+		blind,
+		closesAtStr,
+		strconv.FormatInt(closesAtMs, 10),
 	}
-	if _, err := pipe.Exec(ctx); err != nil {
+	if err := createJobScript.Run(ctx, s.rdb, keys, args...).Err(); err != nil {
 		return fmt.Errorf("sync create job: %w", err)
 	}
 	return nil
 }
+
 func (s *Store) SyncUpdateJob(ctx context.Context, cfg JobSyncConfig, emitJobUpdated bool) error {
 	exists, err := s.rdb.SIsMember(ctx, KeyJobsIDs, strconv.FormatInt(cfg.JobID, 10)).Result()
 	if err != nil {
@@ -174,10 +213,15 @@ func (s *Store) SyncUpdateJob(ctx context.Context, cfg JobSyncConfig, emitJobUpd
 	if cfg.TopN > 0 {
 		fields["top_n"] = cfg.TopN
 	}
-	if cfg.BlindReview {
+	switch {
+	case cfg.BlindReviewUpdate != nil:
+		if *cfg.BlindReviewUpdate {
+			fields["blind_review"] = "1"
+		} else {
+			fields["blind_review"] = "0"
+		}
+	case cfg.BlindReview:
 		fields["blind_review"] = "1"
-	} else {
-		fields["blind_review"] = "0"
 	}
 	if cfg.ClosesAt != nil && !cfg.ClosesAt.IsZero() {
 		fields["closes_at"] = cfg.ClosesAt.UTC().Format(time.RFC3339)
@@ -230,6 +274,10 @@ func (s *Store) CloseJob(ctx context.Context, jobID int64) error {
 	}
 
 	ttlPipe := s.rdb.Pipeline()
+	ttlPipe.ZAdd(ctx, KeyJobsClosed, goredis.Z{
+		Score:  float64(time.Now().Add(ClosedJobTTL).Unix()),
+		Member: jobIDStr,
+	})
 	for _, k := range JobOwnedKeys(jobID) {
 		ttlPipe.Expire(ctx, k, ClosedJobTTL)
 	}
@@ -240,6 +288,40 @@ func (s *Store) CloseJob(ctx context.Context, jobID int64) error {
 	_, _ = ttlPipe.Exec(ctx)
 	return nil
 }
+
+func (s *Store) PurgeExpiredJobs(ctx context.Context) (int64, error) {
+	now := strconv.FormatInt(time.Now().Unix(), 10)
+	ids, err := s.rdb.ZRangeByScore(ctx, KeyJobsClosed, &goredis.ZRangeBy{Min: "-inf", Max: now}).Result()
+	if err != nil {
+		return 0, fmt.Errorf("list expired jobs: %w", err)
+	}
+	var purged int64
+	for _, id := range ids {
+		jid, perr := strconv.ParseInt(id, 10, 64)
+		if perr != nil {
+			_ = s.rdb.ZRem(ctx, KeyJobsClosed, id).Err()
+			continue
+		}
+		n, err := s.rdb.Exists(ctx, KeyJob(jid)).Result()
+		if err != nil {
+			return purged, fmt.Errorf("check job key: %w", err)
+		}
+		if n == 0 {
+			pipe := s.rdb.TxPipeline()
+			pipe.SRem(ctx, KeyJobsIDs, id)
+			pipe.SRem(ctx, KeyJobsOpen, id)
+			pipe.ZRem(ctx, KeyJobsClosed, id)
+			if _, err := pipe.Exec(ctx); err != nil {
+				return purged, fmt.Errorf("purge job id: %w", err)
+			}
+			purged++
+		} else {
+			_ = s.rdb.ZRem(ctx, KeyJobsClosed, id).Err()
+		}
+	}
+	return purged, nil
+}
+
 func (s *Store) DeleteJob(ctx context.Context, jobID int64) (int64, error) {
 	jobIDStr := strconv.FormatInt(jobID, 10)
 	exists, err := s.rdb.SIsMember(ctx, KeyJobsIDs, jobIDStr).Result()
@@ -248,6 +330,18 @@ func (s *Store) DeleteJob(ctx context.Context, jobID int64) (int64, error) {
 	}
 	if !exists {
 		return 0, ErrJobNotFound
+	}
+
+	if _, _, err := s.appendAndPublishEvent(ctx, jobID, "JOB_DELETED", nil); err != nil && !errors.Is(err, ErrJobNotFound) {
+		return 0, err
+	}
+
+	pipe := s.rdb.TxPipeline()
+	pipe.SRem(ctx, KeyJobsIDs, jobIDStr)
+	pipe.SRem(ctx, KeyJobsOpen, jobIDStr)
+	pipe.ZRem(ctx, KeyJobsClosed, jobIDStr)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return 0, fmt.Errorf("unregister job: %w", err)
 	}
 
 	appIDs, err := s.collectJobAppIDs(ctx, jobID)
@@ -270,11 +364,7 @@ func (s *Store) DeleteJob(ctx context.Context, jobID int64) (int64, error) {
 		}
 	}
 
-	pipe := s.rdb.TxPipeline()
-	pipe.Unlink(ctx, JobOwnedKeys(jobID)...)
-	pipe.SRem(ctx, KeyJobsIDs, jobIDStr)
-	pipe.SRem(ctx, KeyJobsOpen, jobIDStr)
-	if _, err := pipe.Exec(ctx); err != nil {
+	if err := s.rdb.Unlink(ctx, JobOwnedKeys(jobID)...).Err(); err != nil {
 		return 0, fmt.Errorf("delete job keys: %w", err)
 	}
 
@@ -285,6 +375,10 @@ func (s *Store) SetDecision(ctx context.Context, appID, decision, note string) (
 	dec := strings.ToUpper(strings.TrimSpace(decision))
 	if _, ok := validDecisions[dec]; !ok {
 		return "", ErrInvalidDecision
+	}
+
+	if utf8.RuneCountInString(note) > MaxDecisionNoteLen {
+		return "", ErrNoteTooLong
 	}
 
 	jobIDStr, err := s.rdb.HGet(ctx, KeyApp(appID), "job_id").Result()
@@ -368,21 +462,24 @@ func (s *Store) GetJobCounters(ctx context.Context, jobID int64) (*JobCounters, 
 
 func (s *Store) collectJobAppIDs(ctx context.Context, jobID int64) ([]string, error) {
 	seen := make(map[string]struct{})
-	if vals, err := s.rdb.HVals(ctx, KeyJobEmails(jobID)).Result(); err == nil {
+
+	emails, err := s.rdb.HVals(ctx, KeyJobEmails(jobID)).Result()
+	if err != nil {
+		return nil, fmt.Errorf("collect app ids (emails): %w", err)
+	}
+	for _, id := range emails {
+		seen[id] = struct{}{}
+	}
+	for _, key := range []string{KeyJobRank(jobID), KeyJobKnockedOut(jobID)} {
+		vals, err := s.rdb.ZRange(ctx, key, 0, -1).Result()
+		if err != nil {
+			return nil, fmt.Errorf("collect app ids (%s): %w", key, err)
+		}
 		for _, id := range vals {
 			seen[id] = struct{}{}
 		}
 	}
-	if vals, err := s.rdb.ZRange(ctx, KeyJobRank(jobID), 0, -1).Result(); err == nil {
-		for _, id := range vals {
-			seen[id] = struct{}{}
-		}
-	}
-	if vals, err := s.rdb.ZRange(ctx, KeyJobKnockedOut(jobID), 0, -1).Result(); err == nil {
-		for _, id := range vals {
-			seen[id] = struct{}{}
-		}
-	}
+
 	out := make([]string, 0, len(seen))
 	for id := range seen {
 		out = append(out, id)
