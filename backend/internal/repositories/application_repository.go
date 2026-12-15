@@ -44,6 +44,7 @@ type ApplicationRepository interface {
 	CreateBatch(ctx context.Context, jobID int64, applications []*models.Application) (*BatchApplicationResult, error)
 
 	Create(ctx context.Context, application *models.Application) error
+	CreateUnreadableUpload(ctx context.Context, application *models.Application) error
 
 	GetByID(ctx context.Context, applicationID string) (*models.Application, error)
 
@@ -52,4 +53,5 @@ type ApplicationRepository interface {
 	ListForRescoring(ctx context.Context, jobID int64, limit int, offset int) ([]models.Application, error)
 
 	UpdateDecision(ctx context.Context, applicationID string, decision models.ApplicationDecision, note *string) error
+	MarkFailed(ctx context.Context, applicationID string) error
 }

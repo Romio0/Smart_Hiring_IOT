@@ -29,8 +29,11 @@ func mapApplicationCreateError(err error) error {
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) {
 		switch {
-		case pgErr.Code == "23505" && (pgErr.ConstraintName == "applications_pkey" || pgErr.ConstraintName == "applications_job_id_email_key"):
+		case pgErr.Code == "23505" && pgErr.ConstraintName == "applications_pkey":
 			return ErrApplicationAlreadyExists
+
+		case pgErr.Code == "23505" && pgErr.ConstraintName == "applications_job_id_email_key":
+			return ErrDuplicateApplication
 
 		case pgErr.Code == "23503" && pgErr.ConstraintName == "applications_job_id_fkey":
 			return ErrJobNotFound
@@ -51,13 +54,32 @@ const applicationColumns = `
 	applied_at, scored_at
 `
 
+const applicationViewColumns = `
+	a.application_id, a.job_id,
+	a.name, a.email, a.phone, a.location,
+	a.cv_text, a.cv_sha256, a.skills,
+	a.years_experience, a.education,
+	a.processing_status, a.score, a.breakdown,
+	a.matched_skills, a.missing_skills, a.knocked_out,
+	a.decision, a.decision_note, a.scored_version,
+	a.applied_at, a.scored_at, j.version
+`
+
 type applicationScanner interface{ Scan(dest ...any) error }
 
 func scanApplication(row applicationScanner) (*models.Application, error) {
+	return scanApplicationRecord(row, false)
+}
+
+func scanApplicationWithJobVersion(row applicationScanner) (*models.Application, error) {
+	return scanApplicationRecord(row, true)
+}
+
+func scanApplicationRecord(row applicationScanner, withJobVersion bool) (*models.Application, error) {
 	var app models.Application
 	var breakdownJSON []byte
 
-	err := row.Scan(
+	dest := []any{
 		&app.ApplicationID,
 		&app.JobID,
 		&app.Name,
@@ -80,8 +102,12 @@ func scanApplication(row applicationScanner) (*models.Application, error) {
 		&app.ScoredVersion,
 		&app.AppliedAt,
 		&app.ScoredAt,
-	)
-	if err != nil {
+	}
+	if withJobVersion {
+		dest = append(dest, &app.JobVersion)
+	}
+
+	if err := row.Scan(dest...); err != nil {
 		return nil, err
 	}
 
@@ -97,17 +123,70 @@ func scanApplication(row applicationScanner) (*models.Application, error) {
 }
 
 func (r *PostgresApplicationRepository) Create(ctx context.Context, application *models.Application) error {
-	if application == nil || application.ApplicationID == "" || len(application.ApplicationID) > 64 || application.JobID <= 0 || strings.TrimSpace(application.Name) == "" || strings.TrimSpace(application.Email) == "" || application.CVText == "" || len(application.CVSHA256) != 64 || application.YearsExperience < 0 || application.YearsExperience > 60 || application.AppliedAt.IsZero() {
+	return r.create(ctx, application, false)
+}
+
+// CreateUnreadableUpload stores an upload whose text extraction produced no
+// usable text. The upload pipeline must subsequently call MarkFailed.
+func (r *PostgresApplicationRepository) CreateUnreadableUpload(ctx context.Context, application *models.Application) error {
+	return r.create(ctx, application, true)
+}
+
+func (r *PostgresApplicationRepository) create(ctx context.Context, application *models.Application, allowEmptyCV bool) error {
+	if application == nil || application.JobID <= 0 {
 		return ErrInvalidInput
 	}
 
-	email := strings.ToLower(strings.TrimSpace(application.Email))
-	skills := application.Skills
-	if skills == nil {
-		skills = []string{}
+	// A caller-supplied idempotency key takes precedence over replay payload
+	// validation: once accepted, the same key must not create or reject a
+	// second application because other fields changed on the retry.
+	if suppliedID := strings.TrimSpace(application.ApplicationID); suppliedID != "" {
+		var existingJobID int64
+		err := r.pool.QueryRow(ctx,
+			`SELECT job_id FROM applications WHERE application_id = $1`,
+			suppliedID,
+		).Scan(&existingJobID)
+		if err == nil {
+			if existingJobID == application.JobID {
+				application.ApplicationID = suppliedID
+				return ErrApplicationReplay
+			}
+			return ErrApplicationAlreadyExists
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("check application idempotency: %w", err)
+		}
 	}
-	processingStatus := models.ProcessingStatusQueued
-	decision := models.DecisionNew
+
+	prepared, validationCode, err := prepareApplication(application, allowEmptyCV)
+	if err != nil {
+		return err
+	}
+	if validationCode != "" {
+		return &ApplicationValidationError{Code: validationCode}
+	}
+	prepared.JobID = application.JobID
+	if prepared.JobID <= 0 {
+		return ErrInvalidInput
+	}
+
+	// Check the idempotency key before checking whether the job is still open.
+	// An accepted request must remain replayable even after the job is closed.
+	var existingJobID int64
+	err = r.pool.QueryRow(ctx,
+		`SELECT job_id FROM applications WHERE application_id = $1`,
+		prepared.ApplicationID,
+	).Scan(&existingJobID)
+	if err == nil {
+		if existingJobID == prepared.JobID {
+			application.ApplicationID = prepared.ApplicationID
+			return ErrApplicationReplay
+		}
+		return ErrApplicationAlreadyExists
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("check application idempotency: %w", err)
+	}
 
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
@@ -117,23 +196,21 @@ func (r *PostgresApplicationRepository) Create(ctx context.Context, application 
 
 	var jobStatus models.JobStatus
 	var isExpired bool
+	var jobVersion int32
 	err = tx.QueryRow(
 		ctx,
-		`SELECT status, (closes_at IS NOT NULL AND closes_at <= NOW())
+		`SELECT status, (closes_at IS NOT NULL AND closes_at <= NOW()), version
 		 FROM jobs
 		 WHERE job_id = $1
 		 FOR SHARE`,
-		application.JobID,
-	).Scan(&jobStatus, &isExpired)
-
+		prepared.JobID,
+	).Scan(&jobStatus, &isExpired, &jobVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrJobNotFound
 	}
-
 	if err != nil {
 		return fmt.Errorf("check application job: %w", err)
 	}
-
 	if jobStatus != models.JobStatusOpen || isExpired {
 		return ErrJobClosed
 	}
@@ -146,11 +223,61 @@ func (r *PostgresApplicationRepository) Create(ctx context.Context, application 
 			years_experience, education,
 			processing_status, decision, applied_at
 		)
-		VALUES ($1, $2, $3, $4, $5, $6,$7, $8, $9, $10, $11,$12, $13, $14)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		ON CONFLICT DO NOTHING
 		RETURNING ` + applicationColumns
 
-	created, err := scanApplication(tx.QueryRow(ctx, query, application.ApplicationID, application.JobID, application.Name, email, application.Phone, application.Location, application.CVText, application.CVSHA256, skills, application.YearsExperience, application.Education, processingStatus, decision, application.AppliedAt))
+	created, err := scanApplication(tx.QueryRow(
+		ctx,
+		query,
+		prepared.ApplicationID,
+		prepared.JobID,
+		prepared.Name,
+		prepared.Email,
+		prepared.Phone,
+		prepared.Location,
+		prepared.CVText,
+		prepared.CVSHA256,
+		prepared.Skills,
+		prepared.YearsExperience,
+		prepared.Education,
+		models.ProcessingStatusQueued,
+		models.DecisionNew,
+		prepared.AppliedAt,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		// ON CONFLICT DO NOTHING keeps the transaction usable and lets us tell
+		// an idempotent replay from a different candidate using the same email.
+		var duplicateJobID int64
+		idErr := tx.QueryRow(ctx,
+			`SELECT job_id FROM applications WHERE application_id = $1`,
+			prepared.ApplicationID,
+		).Scan(&duplicateJobID)
+		if idErr == nil {
+			if duplicateJobID == prepared.JobID {
+				application.ApplicationID = prepared.ApplicationID
+				return ErrApplicationReplay
+			}
+			return ErrApplicationAlreadyExists
+		}
+		if !errors.Is(idErr, pgx.ErrNoRows) {
+			return fmt.Errorf("identify application id conflict: %w", idErr)
+		}
 
+		var duplicateID string
+		emailErr := tx.QueryRow(ctx,
+			`SELECT application_id FROM applications WHERE job_id = $1 AND email = $2`,
+			prepared.JobID,
+			prepared.Email,
+		).Scan(&duplicateID)
+		if emailErr == nil {
+			return ErrDuplicateApplication
+		}
+		if !errors.Is(emailErr, pgx.ErrNoRows) {
+			return fmt.Errorf("identify application email conflict: %w", emailErr)
+		}
+		return fmt.Errorf("application insert was skipped without a matching conflict")
+	}
 	if err != nil {
 		return mapApplicationCreateError(err)
 	}
@@ -159,6 +286,7 @@ func (r *PostgresApplicationRepository) Create(ctx context.Context, application 
 		return fmt.Errorf("commit create application: %w", err)
 	}
 
+	created.JobVersion = jobVersion
 	*application = *created
 	return nil
 }
@@ -168,11 +296,12 @@ func (r *PostgresApplicationRepository) GetByID(ctx context.Context, application
 		return nil, ErrInvalidInput
 	}
 
-	app, err := scanApplication(r.pool.QueryRow(
+	app, err := scanApplicationWithJobVersion(r.pool.QueryRow(
 		ctx,
-		`SELECT `+applicationColumns+`
-		 FROM applications
-		 WHERE application_id = $1`,
+		`SELECT `+applicationViewColumns+`
+		 FROM applications a
+		 JOIN jobs j ON j.job_id = a.job_id
+		 WHERE a.application_id = $1`,
 		applicationID,
 	))
 
@@ -270,7 +399,7 @@ func (r *PostgresApplicationRepository) ListByJob(ctx context.Context, filter Ap
 	if len(filter.Skills) > 0 {
 		skills := make([]string, 0, len(filter.Skills))
 		for _, skill := range filter.Skills {
-			skill = strings.TrimSpace(skill)
+			skill = normalizeSkill(skill)
 			if skill == "" {
 				return nil, 0, ErrInvalidInput
 			}
@@ -311,8 +440,9 @@ func (r *PostgresApplicationRepository) ListByJob(ctx context.Context, filter Ap
 	limitParam := addArg(limit)
 	offsetParam := addArg(filter.Offset)
 	query := `
-		SELECT ` + applicationColumns + `
+		SELECT ` + applicationViewColumns + `
 		FROM applications a
+		JOIN jobs j ON j.job_id = a.job_id
 		WHERE ` + whereClause + `
 		ORDER BY ` + orderBy + `, a.application_id ASC
 		LIMIT ` + limitParam + `
@@ -326,7 +456,7 @@ func (r *PostgresApplicationRepository) ListByJob(ctx context.Context, filter Ap
 	applications := make([]models.Application, 0)
 
 	for rows.Next() {
-		app, err := scanApplication(rows)
+		app, err := scanApplicationWithJobVersion(rows)
 		if err != nil {
 			return nil, 0, fmt.Errorf("scan application: %w", err)
 		}
@@ -358,11 +488,12 @@ func (r *PostgresApplicationRepository) ListForRescoring(ctx context.Context, jo
 		return nil, ErrInvalidInput
 	}
 	query := `
-		SELECT ` + applicationColumns + `
-		FROM applications
-		WHERE job_id = $1
-		  AND processing_status <> 'FAILED'
-		ORDER BY applied_at ASC, application_id ASC
+		SELECT ` + applicationViewColumns + `
+		FROM applications a
+		JOIN jobs j ON j.job_id = a.job_id
+		WHERE a.job_id = $1
+		  AND a.processing_status <> 'FAILED'
+		ORDER BY a.applied_at ASC, a.application_id ASC
 		LIMIT $2
 		OFFSET $3
 	`
@@ -375,7 +506,7 @@ func (r *PostgresApplicationRepository) ListForRescoring(ctx context.Context, jo
 
 	applications := make([]models.Application, 0)
 	for rows.Next() {
-		app, err := scanApplication(rows)
+		app, err := scanApplicationWithJobVersion(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan application for rescoring: %w", err)
 		}
@@ -467,6 +598,7 @@ func (r *PostgresApplicationRepository) BatchUpdateScores(ctx context.Context, r
 		)
 		WHERE a.application_id = v.application_id
 		  AND a.job_id = v.job_id
+		  AND a.processing_status <> 'FAILED'
 		  AND COALESCE(a.scored_version, 0) <= v.scored_version`)
 
 		if _, err := tx.Exec(ctx, query.String(), args...); err != nil {
@@ -508,5 +640,43 @@ func (r *PostgresApplicationRepository) UpdateDecision(ctx context.Context, appl
 		return ErrApplicationNotFound
 	}
 
+	return nil
+}
+
+func (r *PostgresApplicationRepository) MarkFailed(ctx context.Context, applicationID string) error {
+	if strings.TrimSpace(applicationID) == "" {
+		return ErrInvalidInput
+	}
+
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE applications
+		SET processing_status = 'FAILED',
+		    score = NULL,
+		    breakdown = NULL,
+		    matched_skills = NULL,
+		    missing_skills = NULL,
+		    knocked_out = FALSE,
+		    scored_version = NULL,
+		    scored_at = NULL
+		WHERE application_id = $1
+		  AND processing_status = 'QUEUED'
+	`, applicationID)
+	if err != nil {
+		return fmt.Errorf("mark application failed: %w", err)
+	}
+	if tag.RowsAffected() > 0 {
+		return nil
+	}
+
+	var exists bool
+	if err := r.pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM applications WHERE application_id = $1)`,
+		applicationID,
+	).Scan(&exists); err != nil {
+		return fmt.Errorf("check failed application existence: %w", err)
+	}
+	if !exists {
+		return ErrApplicationNotFound
+	}
 	return nil
 }

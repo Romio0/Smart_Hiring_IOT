@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -130,6 +131,12 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	if err := appRepo.Create(ctx, app1); err != nil {
 		t.Fatalf("create app1: %v", err)
 	}
+	replayOfApp1 := app1.Clone()
+	replayOfApp1.Email = "not-an-email"
+	replayOfApp1.CVText = ""
+	if err := appRepo.Create(ctx, replayOfApp1); !errors.Is(err, ErrApplicationReplay) {
+		t.Errorf("same application_id should be an idempotent replay even if retry payload changed, got %v", err)
+	}
 
 	if app1.Email != fmt.Sprintf("candidate1-%d@example.com", baseID) {
 		t.Errorf("expected normalized email, got %q", app1.Email)
@@ -137,6 +144,12 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 
 	if app1.ProcessingStatus != models.ProcessingStatusQueued {
 		t.Errorf("expected QUEUED, got %q", app1.ProcessingStatus)
+	}
+	if app1.JobVersion != 1 {
+		t.Errorf("expected initial job_version 1, got %d", app1.JobVersion)
+	}
+	if len(app1.CVSHA256) != 64 {
+		t.Errorf("expected server-generated CV SHA-256, got %q", app1.CVSHA256)
 	}
 
 	if app1.Decision != models.DecisionNew {
@@ -165,9 +178,9 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	)
 
 	err = appRepo.Create(ctx, duplicate)
-	if !errors.Is(err, ErrApplicationAlreadyExists) {
+	if !errors.Is(err, ErrDuplicateApplication) {
 		t.Errorf(
-			"expected ErrApplicationAlreadyExists, got %v",
+			"expected ErrDuplicateApplication for a different ID using the same email, got %v",
 			err,
 		)
 	}
@@ -425,6 +438,54 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 
 	if ranked[2].ApplicationID != app2.ApplicationID {
 		t.Errorf("expected app2 third, got %s", ranked[2].ApplicationID)
+	}
+
+	failedApp := &models.Application{
+		JobID:  jobID,
+		Name:   "Unreadable CV Candidate",
+		Email:  fmt.Sprintf("FAILED-%d@Example.com", baseID),
+		CVText: "",
+	}
+	if err := appRepo.CreateUnreadableUpload(ctx, failedApp); err != nil {
+		t.Fatalf("create unreadable upload for FAILED transition: %v", err)
+	}
+	if failedApp.ApplicationID == "" || len(failedApp.CVSHA256) != 64 || failedApp.AppliedAt.IsZero() {
+		t.Fatalf("Create did not generate the optional contract fields: id=%q hash=%q applied_at=%v", failedApp.ApplicationID, failedApp.CVSHA256, failedApp.AppliedAt)
+	}
+	if failedApp.Email != strings.ToLower(failedApp.Email) {
+		t.Fatalf("Create did not normalize email: %q", failedApp.Email)
+	}
+	if err := appRepo.MarkFailed(ctx, failedApp.ApplicationID); err != nil {
+		t.Fatalf("MarkFailed: %v", err)
+	}
+	failedRecord, err := appRepo.GetByID(ctx, failedApp.ApplicationID)
+	if err != nil {
+		t.Fatalf("GetByID after MarkFailed: %v", err)
+	}
+	if failedRecord.ProcessingStatus != models.ProcessingStatusFailed || failedRecord.Score != nil {
+		t.Fatalf("expected FAILED application with no score, got status=%q score=%v", failedRecord.ProcessingStatus, failedRecord.Score)
+	}
+	lateScore := 99.0
+	if err := appRepo.BatchUpdateScores(ctx, []*models.Application{{
+		ApplicationID: failedApp.ApplicationID,
+		JobID:         jobID,
+		Score:         &lateScore,
+		ScoredVersion: &version2,
+	}}); err != nil {
+		t.Fatalf("BatchUpdateScores for failed application: %v", err)
+	}
+	failedRecord, err = appRepo.GetByID(ctx, failedApp.ApplicationID)
+	if err != nil {
+		t.Fatalf("GetByID after late score: %v", err)
+	}
+	if failedRecord.ProcessingStatus != models.ProcessingStatusFailed || failedRecord.Score != nil {
+		t.Fatalf("late score overwrote FAILED state: status=%q score=%v", failedRecord.ProcessingStatus, failedRecord.Score)
+	}
+	if err := appRepo.MarkFailed(ctx, fmt.Sprintf("missing-failed-%d", baseID)); !errors.Is(err, ErrApplicationNotFound) {
+		t.Errorf("MarkFailed for missing application: expected ErrApplicationNotFound, got %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM applications WHERE application_id = $1`, failedApp.ApplicationID); err != nil {
+		t.Fatalf("delete temporary failed application: %v", err)
 	}
 
 	_, err = pool.Exec(

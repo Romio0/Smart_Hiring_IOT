@@ -54,6 +54,7 @@ func scanJob(row rowScanner) (*models.Job, error) {
 	if err := json.Unmarshal(requirementsJSON, &job.Requirements); err != nil {
 		return nil, fmt.Errorf("decode job requirements: %w", err)
 	}
+	job.Requirements = normalizeJobRequirements(job.Requirements)
 
 	if err := json.Unmarshal(weightsJSON, &job.Weights); err != nil {
 		return nil, fmt.Errorf("decode job weights: %w", err)
@@ -73,7 +74,8 @@ func (r *PostgresJobRepository) Create(ctx context.Context, job *models.Job) err
 		return ErrInvalidInput
 	}
 
-	requirementsJSON, err := json.Marshal(job.Requirements)
+	requirements := normalizeJobRequirements(job.Requirements)
+	requirementsJSON, err := json.Marshal(requirements)
 	if err != nil {
 		return fmt.Errorf("encode job requirements: %w", err)
 	}
@@ -245,6 +247,7 @@ func (r *PostgresJobRepository) Update(ctx context.Context, jobID int64, patch J
 		return nil, false, ErrInvalidInput
 	}
 
+	updated.Requirements = normalizeJobRequirements(updated.Requirements)
 	scoringChanged := current.Description != updated.Description || !reflect.DeepEqual(current.Requirements, updated.Requirements) || !reflect.DeepEqual(current.Weights, updated.Weights)
 
 	if scoringChanged {

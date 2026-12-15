@@ -53,6 +53,7 @@ type Application struct {
 	Decision     ApplicationDecision `json:"decision"`
 	DecisionNote *string             `json:"decision_note"`
 
+	JobVersion    int32      `json:"job_version"`
 	ScoredVersion *int32     `json:"scored_version"`
 	AppliedAt     time.Time  `json:"applied_at"`
 	ScoredAt      *time.Time `json:"scored_at"`

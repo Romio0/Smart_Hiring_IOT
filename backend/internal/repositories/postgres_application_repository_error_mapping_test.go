@@ -24,7 +24,7 @@ func TestMapApplicationCreateError(t *testing.T) {
 			name:           "job email unique constraint",
 			code:           "23505",
 			constraintName: "applications_job_id_email_key",
-			want:           ErrApplicationAlreadyExists,
+			want:           ErrDuplicateApplication,
 		},
 		{
 			name:           "job foreign key",

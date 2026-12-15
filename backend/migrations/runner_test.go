@@ -122,3 +122,22 @@ func TestFreshDatabaseMigration(t *testing.T) {
 
 	t.Log("Migrations applied and verified successfully")
 }
+
+func TestLoadMigrationsEmbedsAllVersionedSQLFiles(t *testing.T) {
+	items, err := loadMigrations()
+	if err != nil {
+		t.Fatalf("load embedded migrations: %v", err)
+	}
+	wantVersions := []int64{1, 2, 3, 4, 5, 6}
+	if len(items) != len(wantVersions) {
+		t.Fatalf("expected %d embedded migrations, got %d", len(wantVersions), len(items))
+	}
+	for i, item := range items {
+		if item.version != wantVersions[i] {
+			t.Errorf("migration %d has version %d, want %d", i, item.version, wantVersions[i])
+		}
+		if item.sql == "" {
+			t.Errorf("migration %s has empty SQL", item.name)
+		}
+	}
+}

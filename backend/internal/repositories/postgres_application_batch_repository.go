@@ -30,12 +30,16 @@ type preparedBatchApplication struct {
 }
 
 func applicationValidationCode(app *models.Application) string {
+	return applicationValidationCodeWithOptions(app, false)
+}
+
+func applicationValidationCodeWithOptions(app *models.Application, allowEmptyCV bool) string {
 	if app == nil {
 		return "INVALID_APPLICATION"
 	}
 	if strings.TrimSpace(app.Name) == "" || utf8.RuneCountInString(app.Name) > 120 ||
 		utf8.RuneCountInString(strings.TrimSpace(app.ApplicationID)) > 64 ||
-		strings.TrimSpace(app.CVText) == "" {
+		(!allowEmptyCV && strings.TrimSpace(app.CVText) == "") {
 		return "INVALID_APPLICATION"
 	}
 	if utf8.RuneCountInString(app.CVText) > maxCVTextLength {
@@ -88,7 +92,11 @@ func newApplicationID() (string, error) {
 }
 
 func prepareBatchApplication(input *models.Application) (*models.Application, string, error) {
-	if code := applicationValidationCode(input); code != "" {
+	return prepareApplication(input, false)
+}
+
+func prepareApplication(input *models.Application, allowEmptyCV bool) (*models.Application, string, error) {
+	if code := applicationValidationCodeWithOptions(input, allowEmptyCV); code != "" {
 		return nil, code, nil
 	}
 
@@ -107,9 +115,7 @@ func prepareBatchApplication(input *models.Application) (*models.Application, st
 
 	sum := sha256.Sum256([]byte(app.CVText))
 	app.CVSHA256 = hex.EncodeToString(sum[:])
-	if app.Skills == nil {
-		app.Skills = []string{}
-	}
+	app.Skills = normalizeSkills(app.Skills)
 	if app.Education == "" {
 		app.Education = models.EducationNone
 	}
@@ -178,12 +184,13 @@ func (r *PostgresApplicationRepository) CreateBatch(
 
 	var jobStatus models.JobStatus
 	var isExpired bool
+	var jobVersion int32
 	err = tx.QueryRow(ctx, `
-		SELECT status, (closes_at IS NOT NULL AND closes_at <= NOW())
+		SELECT status, (closes_at IS NOT NULL AND closes_at <= NOW()), version
 		FROM jobs
 		WHERE job_id = $1
 		FOR SHARE
-	`, jobID).Scan(&jobStatus, &isExpired)
+	`, jobID).Scan(&jobStatus, &isExpired, &jobVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrJobNotFound
 	}
@@ -255,6 +262,7 @@ func (r *PostgresApplicationRepository) CreateBatch(
 	}
 	for _, entry := range prepared {
 		if _, ok := remainingInsertedIDs[entry.app.ApplicationID]; ok {
+			entry.app.JobVersion = jobVersion
 			result.Accepted++
 			result.AcceptedApplications = append(result.AcceptedApplications, entry.app)
 			delete(remainingInsertedIDs, entry.app.ApplicationID)
@@ -319,8 +327,6 @@ func (r *PostgresApplicationRepository) CreateBatch(
 		)
 	}
 
-	// The contract reports item errors in request order, independent of the
-	// order PostgreSQL returns rows from INSERT ... RETURNING.
 	sort.Slice(result.Errors, func(i, j int) bool {
 		return result.Errors[i].Index < result.Errors[j].Index
 	})

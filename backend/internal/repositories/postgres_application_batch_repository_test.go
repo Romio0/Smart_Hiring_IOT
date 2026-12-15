@@ -26,6 +26,7 @@ func TestPrepareBatchApplicationAppliesContractDefaults(t *testing.T) {
 		Name:            " Candidate ",
 		Email:           " CANDIDATE@Example.com ",
 		CVText:          "Go engineer",
+		Skills:          []string{" JS ", "javascript", "Golang"},
 		YearsExperience: 0,
 		AppliedAt:       time.Time{},
 	}
@@ -48,6 +49,9 @@ func TestPrepareBatchApplicationAppliesContractDefaults(t *testing.T) {
 	}
 	if prepared.Education != models.EducationNone {
 		t.Fatalf("expected default education NONE, got %q", prepared.Education)
+	}
+	if len(prepared.Skills) != 2 || prepared.Skills[0] != "javascript" || prepared.Skills[1] != "go" {
+		t.Fatalf("expected canonical deduplicated skills, got %#v", prepared.Skills)
 	}
 	if prepared.ProcessingStatus != models.ProcessingStatusQueued ||
 		prepared.Decision != models.DecisionNew {
@@ -173,6 +177,9 @@ func TestPostgresApplicationRepositoryCreateBatchIntegration(t *testing.T) {
 	}
 	if len(result.AcceptedApplications) != 1000 {
 		t.Fatalf("expected 1000 accepted application models, got %d", len(result.AcceptedApplications))
+	}
+	if result.AcceptedApplications[0].JobVersion != 1 {
+		t.Fatalf("expected accepted batch item job_version 1, got %d", result.AcceptedApplications[0].JobVersion)
 	}
 
 	var persisted int
