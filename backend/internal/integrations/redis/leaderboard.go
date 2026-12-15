@@ -1,4 +1,4 @@
-package redisstore
+package redis
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 func (s *Store) GetLeaderboard(ctx context.Context, jobID int64, q LeaderboardQuery) (*LeaderboardResponse, error) {
@@ -128,7 +128,7 @@ func (s *Store) scanFilteredZSet(
 	var out []LeaderboardEntry
 
 	for scanOffset := int64(0); matchedSoFar < needTotal; scanOffset += batchSize {
-		ids, err := s.rdb.ZRangeByScore(ctx, zsetKey, &redis.ZRangeBy{
+		ids, err := s.rdb.ZRangeByScore(ctx, zsetKey, &goredis.ZRangeBy{
 			Min:    "-inf",
 			Max:    maxScoreStr,
 			Offset: scanOffset,
@@ -223,11 +223,11 @@ func (s *Store) hydrateEntries(
 
 func (s *Store) fetchAppHashes(ctx context.Context, ids []string) ([]map[string]string, error) {
 	pipe := s.rdb.Pipeline()
-	cmds := make([]*redis.MapStringStringCmd, len(ids))
+	cmds := make([]*goredis.MapStringStringCmd, len(ids))
 	for i, id := range ids {
 		cmds[i] = pipe.HGetAll(ctx, KeyApp(id))
 	}
-	if _, err := pipe.Exec(ctx); err != nil && err != redis.Nil {
+	if _, err := pipe.Exec(ctx); err != nil && err != goredis.Nil {
 		return nil, fmt.Errorf("pipeline hgetall apps: %w", err)
 	}
 

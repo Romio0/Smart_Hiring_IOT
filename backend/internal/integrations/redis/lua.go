@@ -1,4 +1,4 @@
-package redisstore
+package redis
 
 import (
 	"context"
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 // applyScoreScript executes Rule 5 atomically in a single Redis round-trip:
@@ -26,7 +26,7 @@ import (
 // KEYS[8]:  job:{id}:pub
 // KEYS[9]:  app:{application_id}
 // KEYS[10]: job:{id}:rate:scored:{unix_sec}
-var applyScoreScript = redis.NewScript(`
+var applyScoreScript = goredis.NewScript(`
 local jobKey     = KEYS[1]
 local rankKey    = KEYS[2]
 local koKey      = KEYS[3]

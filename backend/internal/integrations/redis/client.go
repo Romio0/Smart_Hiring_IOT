@@ -1,15 +1,15 @@
-package redisstore
+package redis
 
 import (
 	"context"
 	"fmt"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 type Store struct {
-	rdb *redis.Client
+	rdb *goredis.Client
 }
 
 
@@ -18,7 +18,7 @@ func New(ctx context.Context, redisURL string) (*Store, error) {
 		redisURL = "redis://localhost:6379/0"
 	}
 
-	opt, err := redis.ParseURL(redisURL)
+	opt, err := goredis.ParseURL(redisURL)
 	if err != nil {
 		return nil, fmt.Errorf("invalid REDIS_URL: %w", err)
 	}
@@ -29,7 +29,7 @@ func New(ctx context.Context, redisURL string) (*Store, error) {
 	opt.ReadTimeout = 3 * time.Second
 	opt.WriteTimeout = 3 * time.Second
 
-	rdb := redis.NewClient(opt)
+	rdb := goredis.NewClient(opt)
 	if err := rdb.Ping(ctx).Err(); err != nil {
 		_ = rdb.Close()
 		return nil, fmt.Errorf("redis ping failed: %w", err)
@@ -38,7 +38,7 @@ func New(ctx context.Context, redisURL string) (*Store, error) {
 	return &Store{rdb: rdb}, nil
 }
 
-func (s *Store) Client() *redis.Client {
+func (s *Store) Client() *goredis.Client {
 	return s.rdb
 }
 

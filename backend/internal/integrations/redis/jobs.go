@@ -1,4 +1,4 @@
-package redisstore
+package redis
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 var (
@@ -43,7 +43,7 @@ type JobCounters struct {
 	Funnel    FunnelStats
 }
 
-var setDecisionScript = redis.NewScript(`
+var setDecisionScript = goredis.NewScript(`
 local appKey     = KEYS[1]
 local jobKey     = KEYS[2]
 local changesKey = KEYS[3]
@@ -211,7 +211,7 @@ func (s *Store) CloseJob(ctx context.Context, jobID int64) error {
 	}
 
 	curStatus, err := s.rdb.HGet(ctx, KeyJob(jobID), "status").Result()
-	if err != nil && !errors.Is(err, redis.Nil) {
+	if err != nil && !errors.Is(err, goredis.Nil) {
 		return fmt.Errorf("read job status: %w", err)
 	}
 	if strings.EqualFold(curStatus, "CLOSED") {
@@ -288,7 +288,7 @@ func (s *Store) SetDecision(ctx context.Context, appID, decision, note string) (
 	}
 
 	jobIDStr, err := s.rdb.HGet(ctx, KeyApp(appID), "job_id").Result()
-	if errors.Is(err, redis.Nil) {
+	if errors.Is(err, goredis.Nil) {
 		return "", ErrAppNotFound
 	}
 	if err != nil {
@@ -332,7 +332,7 @@ func (s *Store) EmitRescoreCompleted(ctx context.Context, jobID int64, version i
 }
 func (s *Store) GetApplicationRank(ctx context.Context, jobID int64, appID string) (*int64, error) {
 	r, err := s.rdb.ZRank(ctx, KeyJobRank(jobID), appID).Result()
-	if errors.Is(err, redis.Nil) {
+	if errors.Is(err, goredis.Nil) {
 		return nil, nil
 	}
 	if err != nil {

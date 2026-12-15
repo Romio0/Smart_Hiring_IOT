@@ -1,4 +1,4 @@
-package redisstore
+package redis
 
 import (
 	"context"
@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 )
 
-var appendEventScript = redis.NewScript(`
+var appendEventScript = goredis.NewScript(`
 local jobKey     = KEYS[1]
 local changesKey = KEYS[2]
 local pubKey     = KEYS[3]
@@ -184,7 +184,7 @@ func (s *Store) GetChanges(ctx context.Context, jobID int64, afterSeq int64, lim
 	return resp, nil
 }
 
-func (s *Store) SubscribeChanges(ctx context.Context, jobID int64) *redis.PubSub {
+func (s *Store) SubscribeChanges(ctx context.Context, jobID int64) *goredis.PubSub {
 	return s.rdb.Subscribe(ctx, KeyJobPub(jobID))
 }
 

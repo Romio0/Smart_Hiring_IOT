@@ -1,4 +1,4 @@
-package redisstore
+package redis
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/redis/go-redis/v9"
+	goredis "github.com/redis/go-redis/v9"
 )
 
 type ReserveStatus string
@@ -46,7 +46,7 @@ type QueuedApplicationInput struct {
 // ARGV[6]: candidate_location
 // ARGV[7]: applied_at (RFC3339 UTC)
 // ARGV[8]: now_ms (Unix ms for closes_at_ms check)
-var reserveAndQueueScript = redis.NewScript(`
+var reserveAndQueueScript = goredis.NewScript(`
 local jobsIdsKey  = KEYS[1]
 local jobsOpenKey = KEYS[2]
 local jobKey      = KEYS[3]
@@ -112,7 +112,7 @@ redis.call('HINCRBY', jobKey, 'queued', 1)
 return 'ACCEPTED'
 `)
 
-var markFailedScript = redis.NewScript(`
+var markFailedScript = goredis.NewScript(`
 local jobKey = KEYS[1]
 local appKey = KEYS[2]
 
@@ -136,7 +136,7 @@ end
 return 1
 `)
 
-var rollbackQueuedScript = redis.NewScript(`
+var rollbackQueuedScript = goredis.NewScript(`
 local jobKey    = KEYS[1]
 local emailsKey = KEYS[2]
 local appKey    = KEYS[3]
