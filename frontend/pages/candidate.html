@@ -1,0 +1,212 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Candidate Profile | Smart Hiring</title>
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/candidate.css">
+
+    <script src="../js/api.js" defer></script>
+    <script src="../js/candidate.js" defer></script>
+</head>
+<body>
+
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="logo">Smart Hiring</div>
+
+        <nav class="sidebar-nav">
+            <a href="dashboard.html">Dashboard</a>
+            <a href="jobs.html">Jobs</a>
+            <a href="applications.html">Applications</a>
+            <a href="leaderboard.html">Leaderboard</a>
+        </nav>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="page-header candidate-header">
+            <div>
+                <h1>Candidate Profile</h1>
+                <p>Review candidate information and evaluation results.</p>
+            </div>
+
+            <a id="back-to-applications" href="applications.html"
+               class="btn">
+                Back to Applications
+            </a>
+        </header>
+
+        <div id="loading-state" class="card loading-state">
+            Loading candidate profile...
+        </div>
+
+        <div id="error-state" class="card error-state hidden">
+            <h2>Unable to Load Candidate</h2>
+            <p id="error-message"></p>
+            <button id="retry-button" class="btn btn-primary">
+                Try Again
+            </button>
+        </div>
+
+        <div id="candidate-profile" class="hidden">
+
+            <!-- Candidate Information -->
+            <section class="card profile-card">
+
+                <div class="profile-top">
+                    <div class="avatar" id="candidate-avatar">C</div>
+
+                    <div class="profile-identity">
+                        <h2 id="candidate-name">Candidate Name</h2>
+                        <p id="candidate-email">candidate@email.com</p>
+                        <span id="candidate-decision" class="decision-badge">
+                            NEW
+                        </span>
+                    </div>
+                </div>
+
+                <div class="profile-info-grid">
+
+                    <div class="info-item">
+                        <span>Application ID</span>
+                        <strong id="application-id">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Job ID</span>
+                        <strong id="job-id">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Phone</span>
+                        <strong id="candidate-phone">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Location</span>
+                        <strong id="candidate-location">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Experience</span>
+                        <strong id="candidate-experience">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Education</span>
+                        <strong id="candidate-education">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Applied At</span>
+                        <strong id="applied-at">-</strong>
+                    </div>
+
+                    <div class="info-item">
+                        <span>Processing Status</span>
+                        <strong id="processing-status">-</strong>
+                    </div>
+
+                </div>
+            </section>
+
+            <!-- Score Overview -->
+            <section class="score-grid">
+
+                <div class="card score-card">
+                    <span>Overall Score</span>
+                    <strong id="candidate-score">-</strong>
+                    <small>Out of 100</small>
+                </div>
+
+                <div class="card score-card">
+                    <span>Current Rank</span>
+                    <strong id="candidate-rank">-</strong>
+                    <small>Leaderboard position</small>
+                </div>
+
+                <div class="card score-card">
+                    <span>Knock-out Status</span>
+                    <strong id="knockout-status">-</strong>
+                    <small>Eligibility result</small>
+                </div>
+
+            </section>
+
+            <!-- Score Breakdown -->
+            <section class="card">
+                <h2>Score Breakdown</h2>
+
+                <p class="section-description">
+                    Detailed evaluation of the candidate against job requirements.
+                </p>
+
+                <div id="score-breakdown" class="breakdown-list"></div>
+            </section>
+
+            <!-- Skills -->
+            <section class="skills-grid">
+
+                <div class="card">
+                    <h2>Matched Skills</h2>
+                    <p class="section-description">
+                        Skills that match the job requirements.
+                    </p>
+
+                    <div id="matched-skills" class="skills-list"></div>
+                </div>
+
+                <div class="card">
+                    <h2>Missing Skills</h2>
+                    <p class="section-description">
+                        Required skills not found in the candidate profile.
+                    </p>
+
+                    <div id="missing-skills" class="skills-list"></div>
+                </div>
+
+            </section>
+
+            <!-- All Skills -->
+            <section class="card">
+                <h2>All Candidate Skills</h2>
+                <div id="all-skills" class="skills-list"></div>
+            </section>
+
+            <!-- Recruiter Decision -->
+            <section class="card decision-card">
+                <h2>Recruiter Decision</h2>
+
+                <p class="section-description">
+                    Update the final decision for this candidate.
+                </p>
+
+                <div class="decision-form">
+                    <select id="decision-select" class="form-control">
+                        <option value="NEW">New</option>
+                        <option value="SHORTLISTED">Shortlisted</option>
+                        <option value="REJECTED">Rejected</option>
+                        <option value="HIRED">Hired</option>
+                    </select>
+
+                    <button id="save-decision" class="btn btn-primary">
+                        Save Decision
+                    </button>
+                </div>
+
+                <p id="decision-feedback"></p>
+            </section>
+
+        </div>
+
+    </main>
+</div>
+
+</body>
+</html>
