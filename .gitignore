@@ -23,3 +23,8 @@ node_modules/
 # OS
 .DS_Store
 Thumbs.db
+
+# Go binaries
+*.exe
+
+infra/docker-compose.local.yml

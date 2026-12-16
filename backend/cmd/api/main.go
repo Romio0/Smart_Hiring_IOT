@@ -2,17 +2,16 @@ package main
 
 import (
 	"context"
-<<<<<<< Updated upstream
 	"database/sql"
+	"encoding/json"
+	"errors"
 =======
 	"encoding/json"
 	"errors"
->>>>>>> Stashed changes
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
-<<<<<<< Updated upstream
 	"strings"
 	"syscall"
 
@@ -21,13 +20,12 @@ import (
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/ranking"
 	"github.com/redis/go-redis/v9"
 	_ "github.com/lib/pq"
-=======
 	"syscall"
 	"time"
 
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
->>>>>>> Stashed changes
+
 )
 
 func main() {
@@ -36,7 +34,6 @@ func main() {
 		port = "8000"
 	}
 
-<<<<<<< Updated upstream
 	// Database connection
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
@@ -207,7 +204,6 @@ func main() {
 	log.Println("Shutting down gracefully...")
 	server.Shutdown(context.Background())
 }
-=======
 	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -273,4 +269,4 @@ func main() {
 		closeDatabase()
 	}
 }
->>>>>>> Stashed changes
+

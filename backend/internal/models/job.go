@@ -6,6 +6,26 @@ import (
 
 // Skill represents a required or nice-to-have skill for a job
 type Skill struct {
+import "time"
+
+type JobStatus string
+
+const (
+	JobStatusOpen   JobStatus = "OPEN"
+	JobStatusClosed JobStatus = "CLOSED"
+)
+
+type EducationLevel string
+
+const (
+	EducationNone       EducationLevel = "NONE"
+	EducationHighSchool EducationLevel = "HIGH_SCHOOL"
+	EducationBachelor   EducationLevel = "BACHELOR"
+	EducationMaster     EducationLevel = "MASTER"
+	EducationPhD        EducationLevel = "PHD"
+)
+
+type SkillRequirement struct {
 	Name     string `json:"name"`
 	Weight   int    `json:"weight"`
 	MustHave bool   `json:"must_have"`
@@ -13,6 +33,14 @@ type Skill struct {
 
 // Weights represents the relative importance of different scoring components
 type Weights struct {
+type JobRequirements struct {
+	RequiredSkills     []SkillRequirement `json:"required_skills"`
+	NiceToHaveSkills   []string           `json:"nice_to_have_skills"`
+	MinYearsExperience float64            `json:"min_years"`
+	MinEducation       EducationLevel     `json:"min_education"`
+}
+
+type ScoringWeights struct {
 	Skills         float64 `json:"skills"`
 	Experience     float64 `json:"experience"`
 	Education      float64 `json:"education"`
@@ -81,4 +109,19 @@ type UpdateJobRequest struct {
 	TopN               *int       `json:"top_n,omitempty"`
 	BlindReview        bool       `json:"blind_review,omitempty"`
 	ClosesAt           *time.Time `json:"closes_at,omitempty"`
+type Job struct {
+	JobID        int64
+	Title        string
+	Description  string
+	Location     *string
+	Remote       bool
+	Requirements JobRequirements
+	Weights      ScoringWeights
+	TopN         int16
+	BlindReview  bool
+	Status       JobStatus
+	Version      int32
+	ClosesAt     *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }

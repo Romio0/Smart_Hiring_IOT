@@ -12,10 +12,6 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 )
 
-// applyScoreScript executes Rule 5 atomically in a single Redis round-trip:
-// version check -> app hash -> sorted set -> histogram -> skills -> counters ->
-// APPLICATION_SCORED event -> Top-N diff -> TOP_CHANGED event -> Pub/Sub.
-//
 // KEYS[1]:  job:{id}
 // KEYS[2]:  job:{id}:rank
 // KEYS[3]:  job:{id}:knocked_out
@@ -26,6 +22,7 @@ import (
 // KEYS[8]:  job:{id}:pub
 // KEYS[9]:  app:{application_id}
 // KEYS[10]: job:{id}:rate:scored:{unix_sec}
+// ARGV[16]: TTL (seconds) applied to keys of a CLOSED job that have none
 var applyScoreScript = goredis.NewScript(`
 local jobKey     = KEYS[1]
 local rankKey    = KEYS[2]
@@ -53,9 +50,16 @@ local jobVersion    = tonumber(ARGV[12])
 local appliedAt     = ARGV[13]
 local scoredAt      = ARGV[14]
 local maxFeedLen    = tonumber(ARGV[15])
+local closedTtl      = tonumber(ARGV[16])
 
 if redis.call('EXISTS', jobKey) == 0 then
     return {'JOB_NOT_FOUND', -1, '', '', 0}
+end
+
+-- An application id belongs to exactly one job: never touch another job's data
+local ownerJob = redis.call('HGET', appKey, 'job_id')
+if ownerJob and ownerJob ~= '' and ownerJob ~= jobId then
+    return {'JOB_MISMATCH', -1, '', '', 0}
 end
 
 local prevStatus  = redis.call('HGET', appKey, 'processing_status') or ''
@@ -240,6 +244,17 @@ if newTopJson ~= oldTopJson then
     redis.call('PUBLISH', pubKey, topEvt)
 end
 
+-- A closed job's keys carry a TTL (see CloseJob). Keys created by this script
+-- after the close (e.g. a new skills hash) must not outlive it: give every
+-- touched key that has no TTL the same one.
+if redis.call('HGET', jobKey, 'status') == 'CLOSED' and closedTtl > 0 then
+    for _, k in ipairs({jobKey, rankKey, koKey, histKey, skillsKey, changesKey, topKey, appKey}) do
+        if redis.call('TTL', k) == -1 then
+            redis.call('EXPIRE', k, closedTtl)
+        end
+    end
+end
+
 return {'APPLIED', rank, scoredEvt, topEvt, topSeq}
 `)
 
@@ -247,6 +262,9 @@ func (s *Store) ApplyScoreAtomic(ctx context.Context, in ScoreUpdate) (*ScoreApp
 	appID := strings.TrimSpace(in.ApplicationID)
 	if appID == "" {
 		return nil, fmt.Errorf("application_id is required")
+	}
+	if math.IsNaN(in.Score) || math.IsInf(in.Score, 0) {
+		return nil, ErrInvalidScore
 	}
 
 	score := math.Round(in.Score*100) / 100
@@ -264,7 +282,13 @@ func (s *Store) ApplyScoreAtomic(ctx context.Context, in ScoreUpdate) (*ScoreApp
 	}
 	appliedAt := in.AppliedAt.UTC()
 	if appliedAt.IsZero() {
+
 		appliedAt = scoredAt
+		if stored, err := s.rdb.HGet(ctx, KeyApp(appID), "applied_at").Result(); err == nil {
+			if t, perr := time.Parse(time.RFC3339, stored); perr == nil {
+				appliedAt = t.UTC()
+			}
+		}
 	}
 
 	comp := CompositeScore(score, appliedAt)
@@ -313,6 +337,7 @@ func (s *Store) ApplyScoreAtomic(ctx context.Context, in ScoreUpdate) (*ScoreApp
 		appliedAt.Format(time.RFC3339),
 		scoredAt.Format(time.RFC3339),
 		strconv.Itoa(MaxChangeFeedLen),
+		strconv.FormatInt(int64(ClosedJobTTL/time.Second), 10),
 	}
 
 	raw, err := applyScoreScript.Run(ctx, s.rdb, keys, args...).Slice()
@@ -324,8 +349,11 @@ func (s *Store) ApplyScoreAtomic(ctx context.Context, in ScoreUpdate) (*ScoreApp
 	}
 
 	reason := toString(raw[0])
-	if reason == "JOB_NOT_FOUND" {
+	switch reason {
+	case "JOB_NOT_FOUND":
 		return nil, ErrJobNotFound
+	case "JOB_MISMATCH":
+		return nil, ErrAppJobMismatch
 	}
 
 	res := &ScoreApplyResult{
