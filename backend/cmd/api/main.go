@@ -12,7 +12,9 @@ import (
 	"time"
 
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
+	redisstore "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/redis"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/webhooks"
 )
 
 func main() {
@@ -51,6 +53,16 @@ func main() {
 		log.Printf("PostgreSQL is ready; score bulk writer initialized")
 	}
 
+	var closeWebhookRedis func() error
+	if webhookURL := os.Getenv("WEBHOOK_URL"); webhookURL != "" {
+		store, err := redisstore.New(rootCtx, os.Getenv("REDIS_URL"))
+		if err != nil {
+			log.Fatalf("webhooks: connect to Redis: %v", err)
+		}
+		closeWebhookRedis = store.Close
+		go webhooks.New(webhookURL).Run(rootCtx, store.Client())
+	}
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -84,5 +96,8 @@ func main() {
 	}
 	if closeDatabase != nil {
 		closeDatabase()
+	}
+	if closeWebhookRedis != nil {
+		_ = closeWebhookRedis()
 	}
 }
