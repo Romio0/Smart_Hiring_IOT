@@ -38,6 +38,7 @@ func NewRouter(h RouteHandlers) (http.Handler, error) {
 		{"GetJob", h.GetJob},
 		{"UpdateJob", h.UpdateJob},
 		{"CloseJob", h.CloseJob},
+		{"DeleteJob", h.DeleteJob},
 		{"Health", h.Health},
 		{"GlobalStats", h.GlobalStats},
 	}
@@ -86,9 +87,6 @@ func NewRouter(h RouteHandlers) (http.Handler, error) {
 	}
 	if h.RescoreJob == nil {
 		h.RescoreJob = notImplemented
-	}
-	if h.DeleteJob == nil {
-		h.DeleteJob = notImplemented
 	}
 
 	mux := http.NewServeMux()
