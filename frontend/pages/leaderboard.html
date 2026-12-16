@@ -1,0 +1,162 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Leaderboard | Smart Hiring</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/leaderboard.css">
+    <script src="../js/api.js" defer></script>
+    <script src="../js/leaderboard.js" defer></script>
+</head>
+<body>
+    <div class="app-layout">
+        <aside class="sidebar">
+            <div class="sidebar-brand">
+                <div class="brand-mark">SH</div>
+                <div>
+                    <h2>Smart Hiring</h2>
+                    <span>Recruiter Workspace</span>
+                </div>
+            </div>
+
+            <nav class="sidebar-nav">
+                <a href="dashboard.html">Dashboard</a>
+                <a href="jobs.html">Jobs</a>
+                <a href="applications.html">Applications</a>
+                <a href="leaderboard.html" class="active">Leaderboard</a>
+            </nav>
+
+            <div class="sidebar-footer">
+                <span>Smart Hiring Platform</span>
+                <small>Recruiter Panel</small>
+            </div>
+        </aside>
+
+        <main class="main-content leaderboard-page">
+            <header class="page-header">
+                <div>
+                    <p class="eyebrow">CANDIDATE RANKING</p>
+                    <h1>Leaderboard</h1>
+                    <p class="page-subtitle">
+                        Compare candidates and find the strongest matches for this job.
+                    </p>
+                </div>
+
+                <div class="header-actions">
+                    <label class="job-id-control">
+                        <span>Job ID</span>
+                        <input type="number" id="jobIdInput" min="1" value="2001">
+                    </label>
+                    <button class="btn btn-primary" id="loadLeaderboardBtn">
+                        Load Leaderboard
+                    </button>
+                </div>
+            </header>
+
+            <section class="leaderboard-stats">
+                <article class="leaderboard-stat-card">
+                    <span>Total received</span>
+                    <strong id="totalReceived">—</strong>
+                </article>
+                <article class="leaderboard-stat-card">
+                    <span>Total scored</span>
+                    <strong id="totalScored">—</strong>
+                </article>
+                <article class="leaderboard-stat-card">
+                    <span>Total ranked</span>
+                    <strong id="totalRanked">—</strong>
+                </article>
+                <article class="leaderboard-stat-card">
+                    <span>Job version</span>
+                    <strong id="jobVersion">—</strong>
+                </article>
+            </section>
+
+            <section class="leaderboard-panel">
+                <div class="panel-heading">
+                    <div>
+                        <h2>Candidate Ranking</h2>
+                        <p id="rankingSubtitle">Best matching candidates appear first.</p>
+                    </div>
+                    <span class="ranking-order-label">Score: High to Low</span>
+                </div>
+
+                <div class="leaderboard-filters">
+                    <label>
+                        <span>Decision</span>
+                        <select id="decisionFilter">
+                            <option value="all">All decisions</option>
+                            <option value="new">New</option>
+                            <option value="shortlisted">Shortlisted</option>
+                            <option value="rejected">Rejected</option>
+                            <option value="hired">Hired</option>
+                        </select>
+                    </label>
+
+                    <label>
+                        <span>Minimum score</span>
+                        <input type="number" id="minScoreFilter" min="0" max="100" value="0">
+                    </label>
+
+                    <label>
+                        <span>Skill</span>
+                        <input type="text" id="skillFilter" placeholder="e.g. python">
+                    </label>
+
+                    <label class="checkbox-filter">
+                        <input type="checkbox" id="includeKnockedOut">
+                        <span>Include knocked-out</span>
+                    </label>
+
+                    <button class="btn btn-secondary" id="applyFiltersBtn">
+                        Apply Filters
+                    </button>
+                </div>
+
+                <div id="leaderboardMessage" class="leaderboard-message" hidden></div>
+
+                <div class="table-wrapper">
+                    <table class="leaderboard-table">
+                        <thead>
+                            <tr>
+                                <th>Rank</th>
+                                <th>Candidate</th>
+                                <th>Score</th>
+                                <th>Decision</th>
+                                <th>Version</th>
+                                <th>Details</th>
+                            </tr>
+                        </thead>
+                        <tbody id="leaderboardBody">
+                            <tr>
+                                <td colspan="6" class="table-placeholder">
+                                    Enter a Job ID and load the leaderboard.
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="leaderboard-pagination">
+                    <span id="paginationInfo">Page 1</span>
+                    <div>
+                        <button class="btn btn-secondary" id="previousPageBtn" disabled>
+                            Previous
+                        </button>
+                        <button class="btn btn-secondary" id="nextPageBtn" disabled>
+                            Next
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <p class="page-footnote">
+                Candidate ranking is based on the latest available scores. Knocked-out candidates
+                are not ranked and appear only when you enable the corresponding filter.
+            </p>
+        </main>
+    </div>
+</body>
+</html>

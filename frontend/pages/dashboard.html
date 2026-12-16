@@ -1,0 +1,76 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Smart Hiring Dashboard</title>
+
+    <link rel="stylesheet" href="../css/style.css">
+<link rel="stylesheet" href="../css/dashboard.css">
+</head>
+
+<body>
+
+    <h1>Smart Hiring System</h1>
+
+    <p>Welcome to the Recruiter Dashboard</p>
+<div class="stats-container">
+
+    <div class="stat-card">
+        <h3>Total Received</h3>
+        <p id="total-received">0</p>
+    </div>
+
+    <div class="stat-card">
+        <h3>Total Scored</h3>
+        <p id="total-scored">0</p>
+    </div>
+
+    <div class="stat-card">
+        <h3>Total Ranked</h3>
+        <p id="total-ranked">0</p>
+    </div>
+
+</div>
+    <h2>Candidate Leaderboard</h2>
+
+<div class="filters-container">
+
+    <input
+        type="text"
+        id="candidate-search"
+        placeholder="Search by name or application ID..."
+    >
+
+    <select id="decision-filter">
+        <option value="ALL">All Decisions</option>
+        <option value="NEW">New</option>
+        <option value="SHORTLISTED">Shortlisted</option>
+        <option value="REJECTED">Rejected</option>
+        <option value="HIRED">Hired</option>
+    </select>
+
+</div>
+
+    <table>
+        <thead>
+            <tr>
+                <th>Rank</th>
+                <th>Candidate Name</th>
+                <th>Score</th>
+                <th>Decision</th>
+            </tr>
+        </thead>
+
+        <tbody id="candidates-table">
+            <!-- Candidate data will appear here -->
+        </tbody>
+    </table>
+<script src="../js/api.js" defer></script>
+<script src="../js/dashboard.js" defer></script>
+</body>
+
+</html>
