@@ -5,9 +5,10 @@ import (
 	"os"
 	"strconv"
 	"strings"
+
+	"github.com/joho/godotenv"
 )
 
-// Config holds all application configuration.
 type Config struct {
 	AppEnv                string
 	Port                  int
@@ -20,6 +21,9 @@ type Config struct {
 
 // Load reads and validates application configuration.
 func Load() (Config, error) {
+	if err := godotenv.Load(); err != nil {
+		_ = godotenv.Load("../.env")
+	}
 	cfg := Config{
 		AppEnv:                getEnv("APP_ENV", "development"),
 		DatabaseURL:           os.Getenv("DATABASE_URL"),

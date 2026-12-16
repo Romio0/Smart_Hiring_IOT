@@ -2,65 +2,82 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
 
-	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/config"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/handlers"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
+	redisstore "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/redis"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/middleware"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
 
 func main() {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8000"
+	cfg, err := config.Load()
+	if err != nil {
+		log.Fatalf("load configuration: %v", err)
 	}
 
-	rootCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	rootCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	var bulkWriter *repositories.BulkWriter
-	var closeDatabase func()
-	if os.Getenv("DATABASE_URL") != "" {
-		startupCtx, cancel := context.WithTimeout(rootCtx, 10*time.Second)
-		pool, err := postgresdb.NewPool(startupCtx)
-		if err != nil {
-			cancel()
-			log.Fatalf("initialize PostgreSQL: %v", err)
-		}
-		if err := postgresdb.CheckReady(startupCtx, pool); err != nil {
-			pool.Close()
-			cancel()
-			log.Fatalf("PostgreSQL readiness check: %v", err)
-		}
-		cancel()
-
-		appRepo := repositories.NewPostgresApplicationRepository(pool)
-		bulkWriter, err = repositories.NewBulkWriter(appRepo, repositories.BulkWriterOptions{BatchSize: 200, FlushInterval: 250 * time.Millisecond, FlushTimeout: 15 * time.Second})
-
-		if err != nil {
-			pool.Close()
-			log.Fatalf("initialize score bulk writer: %v", err)
-		}
-		closeDatabase = pool.Close
-		log.Printf("PostgreSQL is ready; score bulk writer initialized")
+	startupCtx, startupCancel := context.WithTimeout(rootCtx, 10*time.Second)
+	pool, err := postgres.NewPool(startupCtx)
+	if err != nil {
+		startupCancel()
+		log.Fatalf("initialize PostgreSQL: %v", err)
+	}
+	if err := postgres.CheckReady(startupCtx, pool); err != nil {
+		startupCancel()
+		pool.Close()
+		log.Fatalf("PostgreSQL readiness check: %v", err)
 	}
 
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
-	})
+	store, err := redisstore.New(startupCtx, cfg.RedisURL)
+	startupCancel()
+	if err != nil {
+		pool.Close()
+		log.Fatalf("initialize Redis: %v", err)
+	}
 
-	server := &http.Server{Addr: ":" + port, Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	appRepo := repositories.NewPostgresApplicationRepository(pool)
+	bulkWriter, err := repositories.NewBulkWriter(appRepo, repositories.BulkWriterOptions{BatchSize: 200, FlushInterval: 250 * time.Millisecond, FlushTimeout: 15 * time.Second})
+	if err != nil {
+		_ = store.Close()
+		pool.Close()
+		log.Fatalf("initialize score bulk writer: %v", err)
+	}
+
+	jobRepo := repositories.NewPostgresJobRepository(pool)
+	jobHandlers := handlers.NewJobHandlers(jobRepo, store)
+	startedAt := time.Now().UTC()
+	routeHandlers := handlers.RouteHandlers{
+		Health:      handlers.NewHealthHandler(pool, store),
+		GlobalStats: handlers.NewGlobalStatsHandler(pool, startedAt),
+	}
+	jobHandlers.RegisterInto(&routeHandlers)
+	rankingHandlers := handlers.NewRankingHandlers(store)
+	rankingHandlers.RegisterInto(&routeHandlers)
+
+	router, err := handlers.NewRouter(routeHandlers)
+	if err != nil {
+		_ = bulkWriter.Close(context.Background())
+		_ = store.Close()
+		pool.Close()
+		log.Fatalf("create HTTP router: %v", err)
+	}
+	securedRouter := middleware.AuthMiddleware(cfg, router)
+
+	server := &http.Server{Addr: fmt.Sprintf(":%d", cfg.Port), Handler: securedRouter, ReadHeaderTimeout: 5 * time.Second}
 	serverErr := make(chan error, 1)
 	go func() {
-		log.Printf("Smart Hiring API listening on :%s", port)
+		log.Printf("Smart Hiring API listening on :%d", cfg.Port)
 		serverErr <- server.ListenAndServe()
 	}()
 
@@ -77,12 +94,9 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("HTTP server shutdown: %v", err)
 	}
-	if bulkWriter != nil {
-		if err := bulkWriter.Close(shutdownCtx); err != nil {
-			log.Printf("score bulk writer final flush failed; pending scores were not discarded: %v", err)
-		}
+	if err := bulkWriter.Close(shutdownCtx); err != nil {
+		log.Printf("score bulk writer final flush failed: %v", err)
 	}
-	if closeDatabase != nil {
-		closeDatabase()
-	}
+	_ = store.Close()
+	pool.Close()
 }
