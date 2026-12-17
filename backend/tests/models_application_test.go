@@ -1,16 +1,13 @@
-package models
+package tests
 
 import (
 	"encoding/json"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"testing"
 )
 
 func TestApplicationStatusValues(t *testing.T) {
-	statuses := []ProcessingStatus{
-		ProcessingStatusQueued,
-		ProcessingStatusScored,
-		ProcessingStatusFailed,
-	}
+	statuses := []models.ProcessingStatus{models.ProcessingStatusQueued, models.ProcessingStatusScored, models.ProcessingStatusFailed}
 	expectedStatuses := []string{"QUEUED", "SCORED", "FAILED"}
 
 	for i, status := range statuses {
@@ -19,12 +16,7 @@ func TestApplicationStatusValues(t *testing.T) {
 		}
 	}
 
-	decisions := []ApplicationDecision{
-		DecisionNew,
-		DecisionShortlisted,
-		DecisionRejected,
-		DecisionHired,
-	}
+	decisions := []models.ApplicationDecision{models.DecisionNew, models.DecisionShortlisted, models.DecisionRejected, models.DecisionHired}
 	expectedDecisions := []string{"NEW", "SHORTLISTED", "REJECTED", "HIRED"}
 
 	for i, decision := range decisions {
@@ -35,7 +27,7 @@ func TestApplicationStatusValues(t *testing.T) {
 }
 
 func TestScoreBreakdownJSON(t *testing.T) {
-	breakdown := ScoreBreakdown{
+	breakdown := models.ScoreBreakdown{
 		Skills:         0.67,
 		Experience:     1.0,
 		Education:      1.0,
@@ -68,7 +60,7 @@ func TestScoreBreakdownJSON(t *testing.T) {
 }
 
 func TestApplicationNullableFields(t *testing.T) {
-	app := Application{
+	app := models.Application{
 		ApplicationID: "test-001",
 		JobID:         1001,
 		Name:          "Test Candidate",

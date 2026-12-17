@@ -1,4 +1,4 @@
-package repositories
+package tests
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
 
 func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
@@ -27,8 +28,8 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 	defer pool.Close()
 
-	jobRepo := NewPostgresJobRepository(pool)
-	appRepo := NewPostgresApplicationRepository(pool)
+	jobRepo := repositories.NewPostgresJobRepository(pool)
+	appRepo := repositories.NewPostgresApplicationRepository(pool)
 
 	baseID := time.Now().UnixNano()
 	jobID := baseID
@@ -134,7 +135,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	replayOfApp1 := app1.Clone()
 	replayOfApp1.Email = "not-an-email"
 	replayOfApp1.CVText = ""
-	if err := appRepo.Create(ctx, replayOfApp1); !errors.Is(err, ErrApplicationReplay) {
+	if err := appRepo.Create(ctx, replayOfApp1); !errors.Is(err, repositories.ErrApplicationReplay) {
 		t.Errorf("same application_id should be an idempotent replay even if retry payload changed, got %v", err)
 	}
 
@@ -178,7 +179,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	)
 
 	err = appRepo.Create(ctx, duplicate)
-	if !errors.Is(err, ErrDuplicateApplication) {
+	if !errors.Is(err, repositories.ErrDuplicateApplication) {
 		t.Errorf(
 			"expected ErrDuplicateApplication for a different ID using the same email, got %v",
 			err,
@@ -201,7 +202,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	originalDecision := expiredApplication.Decision
 
 	err = appRepo.Create(ctx, expiredApplication)
-	if !errors.Is(err, ErrJobClosed) {
+	if !errors.Is(err, repositories.ErrJobClosed) {
 		t.Errorf("expected ErrJobClosed, got %v", err)
 	}
 
@@ -235,13 +236,12 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	_, err = appRepo.GetByID(ctx, fmt.Sprintf("missing-%d", baseID))
-	if !errors.Is(err, ErrApplicationNotFound) {
+	if !errors.Is(err, repositories.ErrApplicationNotFound) {
 		t.Errorf("expected ErrApplicationNotFound, got %v", err)
 	}
 
 	applications, total, err := appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:  jobID,
 			Skills: []string{"go", "docker"},
 			Limit:  50,
@@ -261,8 +261,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID: jobID,
 			Q:     "CANDIDATE TWO",
 			Limit: 50,
@@ -434,8 +433,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	ranked, total, err := appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID: jobID,
 			Limit: 50,
 		},
@@ -509,7 +507,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	if failedRecord.ProcessingStatus != models.ProcessingStatusFailed || failedRecord.Score != nil {
 		t.Fatalf("late score overwrote FAILED state: status=%q score=%v", failedRecord.ProcessingStatus, failedRecord.Score)
 	}
-	if err := appRepo.MarkFailed(ctx, fmt.Sprintf("missing-failed-%d", baseID)); !errors.Is(err, ErrApplicationNotFound) {
+	if err := appRepo.MarkFailed(ctx, fmt.Sprintf("missing-failed-%d", baseID)); !errors.Is(err, repositories.ErrApplicationNotFound) {
 		t.Errorf("MarkFailed for missing application: expected ErrApplicationNotFound, got %v", err)
 	}
 	if _, err := pool.Exec(ctx, `DELETE FROM applications WHERE application_id = $1`, failedApp.ApplicationID); err != nil {
@@ -575,7 +573,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 		app1.ApplicationID,
 		models.ApplicationDecision("INVALID"),
 		nil,
-	); !errors.Is(err, ErrInvalidInput) {
+	); !errors.Is(err, repositories.ErrInvalidInput) {
 		t.Errorf("expected ErrInvalidInput, got %v", err)
 	}
 
@@ -584,7 +582,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 		fmt.Sprintf("missing-%d", baseID),
 		models.DecisionRejected,
 		nil,
-	); !errors.Is(err, ErrApplicationNotFound) {
+	); !errors.Is(err, repositories.ErrApplicationNotFound) {
 		t.Errorf("expected ErrApplicationNotFound, got %v", err)
 	}
 
@@ -643,8 +641,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 
 	shortlisted := models.DecisionShortlisted
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:    jobID,
 			Decision: &shortlisted,
 		},
@@ -660,8 +657,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 
 	failed := models.ProcessingStatusFailed
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:            jobID,
 			ProcessingStatus: &failed,
 		},
@@ -676,8 +672,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:    jobID,
 			MinScore: 84,
 		},
@@ -702,8 +697,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	knockedOut := true
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:      jobID,
 			KnockedOut: &knockedOut,
 		},
@@ -720,8 +714,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	notKnockedOut := false
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:      jobID,
 			KnockedOut: &notKnockedOut,
 		},
@@ -735,8 +728,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID: jobID,
 			Sort:  "applied_at",
 		},
@@ -756,8 +748,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	applications, _, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID: jobID,
 			Sort:  "name",
 		},
@@ -774,8 +765,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID:  jobID,
 			Limit:  1,
 			Offset: 1,
@@ -794,8 +784,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	applications, total, err = appRepo.ListByJob(
-		ctx,
-		ApplicationFilter{
+		ctx, repositories.ApplicationFilter{
 			JobID: jobID,
 		},
 	)
@@ -807,7 +796,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 		t.Errorf("default pagination returned unexpected results")
 	}
 
-	invalidFilters := []ApplicationFilter{
+	invalidFilters := []repositories.ApplicationFilter{
 		{JobID: jobID, Limit: 501},
 		{JobID: jobID, Limit: -1},
 		{JobID: jobID, Offset: -1},
@@ -823,7 +812,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 
 	for i, filter := range invalidFilters {
 		_, _, err := appRepo.ListByJob(ctx, filter)
-		if !errors.Is(err, ErrInvalidInput) {
+		if !errors.Is(err, repositories.ErrInvalidInput) {
 			t.Errorf("invalid filter %d: expected ErrInvalidInput, got %v", i, err)
 		}
 	}

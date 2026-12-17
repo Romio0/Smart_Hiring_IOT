@@ -1,7 +1,8 @@
-package postgres
+package tests
 
 import (
 	"context"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"testing"
 	"time"
 )
@@ -14,13 +15,13 @@ func TestCheckReady(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	pool, err := NewPool(ctx)
+	pool, err := postgres.NewPool(ctx)
 	if err != nil {
 		t.Fatalf("NewPool() error = %v", err)
 	}
 	defer pool.Close()
 
-	if err := CheckReady(ctx, pool); err != nil {
+	if err := postgres.CheckReady(ctx, pool); err != nil {
 		t.Fatalf("CheckReady() error = %v", err)
 	}
 }
@@ -28,7 +29,7 @@ func TestCheckReady(t *testing.T) {
 func TestCheckReadyNilPool(t *testing.T) {
 	ctx := context.Background()
 
-	err := CheckReady(ctx, nil)
+	err := postgres.CheckReady(ctx, nil)
 	if err == nil {
 		t.Fatal("expected error for nil pool")
 	}

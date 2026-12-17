@@ -1,4 +1,4 @@
-package repositories
+package tests
 
 import (
 	"context"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
 
 func TestBatchUpdateScoresRejectsDuplicateIDsAcrossChunksBeforeDatabaseAccess(t *testing.T) {
@@ -22,9 +23,9 @@ func TestBatchUpdateScoresRejectsDuplicateIDsAcrossChunksBeforeDatabaseAccess(t 
 	}
 	results[500].ApplicationID = results[0].ApplicationID
 
-	repo := NewPostgresApplicationRepository(nil)
+	repo := repositories.NewPostgresApplicationRepository(nil)
 	err := repo.BatchUpdateScores(context.Background(), results)
-	if !errors.Is(err, ErrInvalidInput) {
+	if !errors.Is(err, repositories.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for cross-chunk duplicate, got %v", err)
 	}
 }
@@ -43,9 +44,9 @@ func TestBatchUpdateScoresValidatesAllRowsBeforeDatabaseAccess(t *testing.T) {
 	}
 	results[500] = nil
 
-	repo := NewPostgresApplicationRepository(nil)
+	repo := repositories.NewPostgresApplicationRepository(nil)
 	err := repo.BatchUpdateScores(context.Background(), results)
-	if !errors.Is(err, ErrInvalidInput) {
+	if !errors.Is(err, repositories.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for invalid row in second chunk, got %v", err)
 	}
 }
