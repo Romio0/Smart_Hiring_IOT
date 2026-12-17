@@ -110,7 +110,7 @@ func TestBulkWriterRetainsBatchAfterPersistenceFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() {
-		// Close will also report the expected repository error.
+
 		_ = writer.Close(context.Background())
 	}()
 

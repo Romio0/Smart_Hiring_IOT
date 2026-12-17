@@ -276,6 +276,10 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 		t.Errorf("expected 1 search result, got total=%d len=%d", total, len(applications))
 	}
 
+	if _, err := pool.Exec(ctx, `UPDATE jobs SET version = 2 WHERE job_id = $1`, jobID); err != nil {
+		t.Fatalf("set job version to 2: %v", err)
+	}
+
 	version2 := int32(2)
 
 	score1 := 82.5
@@ -290,6 +294,30 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 	}
 
 	scoredAt := time.Now().UTC()
+	// A stale worker result must not score an unscored application.
+	version1ForUnscored := int32(1)
+	staleUnscoredScore := 55.0
+	if err := appRepo.BatchUpdateScores(ctx, []*models.Application{{
+		ApplicationID: app2.ApplicationID,
+		JobID:         jobID,
+		Score:         &staleUnscoredScore,
+		ScoredVersion: &version1ForUnscored,
+	}}); err != nil {
+		t.Fatalf("BatchUpdateScores stale result for unscored application: %v", err)
+	}
+	fetchedUnscored, err := appRepo.GetByID(ctx, app2.ApplicationID)
+	if err != nil {
+		t.Fatalf("GetByID after stale result: %v", err)
+	}
+	if fetchedUnscored.Score != nil {
+		t.Errorf("stale worker scored an unscored application: got %v", *fetchedUnscored.Score)
+	}
+	if fetchedUnscored.ScoredVersion != nil {
+		t.Errorf("stale worker set scored_version on an unscored application: got %v", *fetchedUnscored.ScoredVersion)
+	}
+	if fetchedUnscored.ProcessingStatus != models.ProcessingStatusQueued {
+		t.Errorf("expected QUEUED after stale result, got %q", fetchedUnscored.ProcessingStatus)
+	}
 
 	app1Result := &models.Application{
 		ApplicationID: app1.ApplicationID,
@@ -583,7 +611,7 @@ func TestPostgresApplicationRepositoryIntegration(t *testing.T) {
 
 	bulkResults := make([]*models.Application, 501)
 	bulkScore := 75.0
-	bulkVersion := int32(1)
+	bulkVersion := int32(2)
 	for i := range bulkResults {
 		bulkResults[i] = &models.Application{
 			ApplicationID: fmt.Sprintf("app-bulk-%d-%d", baseID, i+1),

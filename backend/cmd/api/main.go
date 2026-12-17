@@ -86,6 +86,8 @@ func main() {
 
 	rankingHandlers := handlers.NewRankingHandlers(store)
 	rankingHandlers.RegisterInto(&routeHandlers)
+	applicationHandlers := handlers.NewApplicationHandlers(appRepo)
+	applicationHandlers.RegisterInto(&routeHandlers)
 
 	router, err := handlers.NewRouter(routeHandlers)
 	if err != nil {
