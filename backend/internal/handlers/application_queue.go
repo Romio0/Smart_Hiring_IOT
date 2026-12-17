@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -19,6 +20,7 @@ type ApplicationStore interface {
 	ReserveAndQueueApplication(context.Context, redis.QueuedApplicationInput) (redis.ReserveStatus, error)
 	MarkApplicationFailed(context.Context, int64, string) (bool, error)
 	GetApplicationRank(context.Context, int64, string) (*int64, error)
+	SetDecision(context.Context, string, string, string) (string, error)
 }
 
 func (h *ApplicationHandlers) SetPublisher(publisher ApplicationPublisher) {
@@ -73,6 +75,21 @@ func (h *ApplicationHandlers) queueFailed(ctx context.Context, app *models.Appli
 		return
 	}
 	_, _ = h.store.MarkApplicationFailed(ctx, app.JobID, app.ApplicationID)
+}
+
+func (h *ApplicationHandlers) syncDecision(ctx context.Context, id string, decision models.ApplicationDecision, note *string) error {
+	if h.store == nil {
+		return nil
+	}
+	text := ""
+	if note != nil {
+		text = *note
+	}
+	_, err := h.store.SetDecision(ctx, id, string(decision), text)
+	if errors.Is(err, redis.ErrAppNotFound) {
+		return nil
+	}
+	return err
 }
 
 func (h *ApplicationHandlers) rank(ctx context.Context, app *models.Application) *int64 {

@@ -238,17 +238,19 @@ func (h *JobHandlers) GetJob(w http.ResponseWriter, r *http.Request) {
 	view := toJobView(job)
 	if h.cache != nil {
 		counters, err := h.cache.GetJobCounters(r.Context(), id)
-		if err != nil {
+		if err != nil && !errors.Is(err, redis.ErrJobNotFound) {
 			WriteError(w, 503, "UNAVAILABLE", "failed to fetch job counters")
 			return
 		}
-		view.Counters = jobCounters{
-			Received:    counters.Funnel.Received,
-			Scored:      counters.Funnel.Scored,
-			KnockedOut:  counters.Funnel.KnockedOut,
-			Shortlisted: counters.Funnel.Shortlisted,
+		if err == nil {
+			view.Counters = jobCounters{
+				Received:    counters.Funnel.Received,
+				Scored:      counters.Funnel.Scored,
+				KnockedOut:  counters.Funnel.KnockedOut,
+				Shortlisted: counters.Funnel.Shortlisted,
+			}
+			view.ChangeSeq = counters.ChangeSeq
 		}
-		view.ChangeSeq = counters.ChangeSeq
 	}
 	WriteJSON(w, 200, view)
 }

@@ -481,8 +481,13 @@ func (h *ApplicationHandlers) UpdateApplicationDecision(w http.ResponseWriter, r
 		WriteError(w, http.StatusUnprocessableEntity, "INVALID_DECISION_NOTE", "decision note must not exceed 2000 characters")
 		return
 	}
-	if err := h.repo.UpdateDecision(r.Context(), id, body.Decision, cleanOptional(body.Note)); err != nil {
+	note := cleanOptional(body.Note)
+	if err := h.repo.UpdateDecision(r.Context(), id, body.Decision, note); err != nil {
 		writeApplicationRepoError(w, err)
+		return
+	}
+	if err := h.syncDecision(r.Context(), id, body.Decision, note); err != nil {
+		WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "decision was saved but could not be synced to Redis")
 		return
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"status": "updated", "application_id": id, "decision": body.Decision})

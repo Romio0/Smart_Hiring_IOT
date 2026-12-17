@@ -6,6 +6,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/joho/godotenv"
+
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/migrations"
 )
@@ -13,6 +15,10 @@ import (
 func main() {
 	baseline := flag.Int64("baseline", 0, "record existing migrations without executing them")
 	flag.Parse()
+
+	if err := godotenv.Load(); err != nil {
+		_ = godotenv.Load("../.env")
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
