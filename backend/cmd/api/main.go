@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"os/signal"
 	"strings"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	redisstore "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/redis"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/middleware"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/webhooks"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/workers"
 )
 
@@ -193,10 +195,8 @@ func main() {
 
 	log.Println("Rescore coordinator initialized")
 
-	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           securedRouter,
-		ReadHeaderTimeout: 5 * time.Second,
+	if webhookURL := os.Getenv("WEBHOOK_URL"); webhookURL != "" {
+		go webhooks.Start(rootCtx, store.Client(), webhookURL)
 	}
 
 	serverErr := make(chan error, 1)
@@ -302,8 +302,9 @@ func main() {
 
 	_ = store.Close()
 	pool.Close()
-
+	log.Println("Smart Hiring API shutdown complete")
 }
+
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -317,5 +318,4 @@ func withCORS(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
-	log.Println("Smart Hiring API shutdown complete")
 }
