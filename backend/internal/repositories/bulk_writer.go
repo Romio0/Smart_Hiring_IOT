@@ -121,7 +121,7 @@ func (w *BulkWriter) Flush(ctx context.Context) error {
 
 	w.mu.Lock()
 	for i, id := range ids {
-		// Do not remove a newer item that arrived while this batch was writing.
+
 		if w.pending[id] == batch[i] {
 			delete(w.pending, id)
 		}

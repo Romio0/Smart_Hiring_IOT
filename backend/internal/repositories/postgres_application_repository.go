@@ -246,8 +246,7 @@ func (r *PostgresApplicationRepository) create(ctx context.Context, application 
 		prepared.AppliedAt,
 	))
 	if errors.Is(err, pgx.ErrNoRows) {
-		// ON CONFLICT DO NOTHING keeps the transaction usable and lets us tell
-		// an idempotent replay from a different candidate using the same email.
+
 		var duplicateJobID int64
 		idErr := tx.QueryRow(ctx,
 			`SELECT job_id FROM applications WHERE application_id = $1`,
@@ -599,7 +598,13 @@ func (r *PostgresApplicationRepository) BatchUpdateScores(ctx context.Context, r
 		WHERE a.application_id = v.application_id
 		  AND a.job_id = v.job_id
 		  AND a.processing_status <> 'FAILED'
-		  AND COALESCE(a.scored_version, 0) <= v.scored_version`)
+		  AND COALESCE(a.scored_version, 0) <= v.scored_version
+		  AND EXISTS (
+		      SELECT 1
+		      FROM jobs j
+		      WHERE j.job_id = a.job_id
+		        AND j.version = v.scored_version
+		  )`)
 
 		if _, err := tx.Exec(ctx, query.String(), args...); err != nil {
 			return fmt.Errorf("bulk update scores: %w", err)
