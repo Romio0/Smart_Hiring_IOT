@@ -1,13 +1,12 @@
 package redis
 
-import "time"
+import (
+	"time"
 
-type ScoreBreakdown struct {
-	Skills         float64 `json:"skills"`
-	Experience     float64 `json:"experience"`
-	Education      float64 `json:"education"`
-	TextSimilarity float64 `json:"text_similarity"`
-}
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+)
+
+type ScoreBreakdown = models.ScoreBreakdown
 
 type ScoreUpdate struct {
 	JobID         int64

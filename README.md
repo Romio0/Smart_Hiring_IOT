@@ -38,9 +38,10 @@ See `docs/development-setup.md` for environment setup and execution instructions
 
 ## Team Members
 
-1. Member 1:
-2. Member 2:
-3. Member 3:
-4. Member 4:
-5. Member 5:
-6. Member 6:
+1. Member 1: Romioo
+2. Member 2: Abdelrahman Samir
+3. Member 3: Mahmoud Ibrahim
+4. Member 4: Mahmoud Hamada
+5. Member 5: Tony Fayez
+6. Member 6: Tony botros
+7. Member 7: Seif Alaa
