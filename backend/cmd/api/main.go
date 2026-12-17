@@ -200,7 +200,7 @@ func main() {
 	}
 
 	if webhookURL := os.Getenv("WEBHOOK_URL"); webhookURL != "" {
-		go webhooks.New(webhookURL).Run(rootCtx, store.Client())
+		go webhooks.Start(rootCtx, store.Client(), webhookURL)
 	}
 
 	serverErr := make(chan error, 1)
