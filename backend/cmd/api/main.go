@@ -193,8 +193,6 @@ func main() {
 
 	log.Println("Rescore coordinator initialized")
 
-	
-
 	if webhookURL := os.Getenv("WEBHOOK_URL"); webhookURL != "" {
 		go webhooks.Start(rootCtx, store.Client(), webhookURL)
 	}
@@ -302,8 +300,9 @@ func main() {
 
 	_ = store.Close()
 	pool.Close()
-
+	log.Println("Smart Hiring API shutdown complete")
 }
+
 func withCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -317,5 +316,4 @@ func withCORS(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
-	log.Println("Smart Hiring API shutdown complete")
 }
