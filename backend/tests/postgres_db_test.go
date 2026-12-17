@@ -1,7 +1,8 @@
-package postgres
+package tests
 
 import (
 	"context"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"os"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ func TestNewPool(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	pool, err := NewPool(ctx)
+	pool, err := postgres.NewPool(ctx)
 	if err != nil {
 		t.Fatalf("Failed to connect to PostgreSQL: %v", err)
 	}

@@ -1,4 +1,4 @@
-package repositories
+package tests
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
 
 func TestPostgresJobChangeRepositoryIntegration(t *testing.T) {
@@ -27,8 +28,8 @@ func TestPostgresJobChangeRepositoryIntegration(t *testing.T) {
 	}
 	defer pool.Close()
 
-	jobRepo := NewPostgresJobRepository(pool)
-	changeRepo := NewPostgresJobChangeRepository(pool)
+	jobRepo := repositories.NewPostgresJobRepository(pool)
+	changeRepo := repositories.NewPostgresJobChangeRepository(pool)
 	jobID := time.Now().UnixNano()
 
 	t.Cleanup(func() {
@@ -79,7 +80,7 @@ func TestPostgresJobChangeRepositoryIntegration(t *testing.T) {
 		Payload: map[string]any{"score": 90},
 	})
 
-	if !errors.Is(err, ErrUnsupportedJobChangeType) {
+	if !errors.Is(err, repositories.ErrUnsupportedJobChangeType) {
 		t.Errorf("expected ErrUnsupportedJobChangeType, got %v", err)
 	}
 
@@ -90,7 +91,7 @@ func TestPostgresJobChangeRepositoryIntegration(t *testing.T) {
 		Payload: map[string]any{"top_n": 5},
 	})
 
-	if !errors.Is(err, ErrJobNotFound) {
+	if !errors.Is(err, repositories.ErrJobNotFound) {
 		t.Errorf("expected ErrJobNotFound, got %v", err)
 	}
 
@@ -101,7 +102,7 @@ func TestPostgresJobChangeRepositoryIntegration(t *testing.T) {
 		Payload: map[string]any{"top_n": 10},
 	})
 
-	if !errors.Is(err, ErrJobChangeAlreadyExists) {
+	if !errors.Is(err, repositories.ErrJobChangeAlreadyExists) {
 		t.Errorf("expected ErrJobChangeAlreadyExists, got %v", err)
 	}
 
@@ -182,7 +183,7 @@ func TestPostgresJobChangeRepositoryIntegration(t *testing.T) {
 
 	_, err = jobRepo.GetByID(ctx, jobID)
 
-	if !errors.Is(err, ErrJobNotFound) {
+	if !errors.Is(err, repositories.ErrJobNotFound) {
 		t.Errorf("expected ErrJobNotFound after deletion, got %v", err)
 	}
 }

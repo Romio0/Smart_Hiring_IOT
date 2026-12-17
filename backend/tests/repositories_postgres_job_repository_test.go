@@ -1,4 +1,4 @@
-package repositories
+package tests
 
 import (
 	"context"
@@ -10,6 +10,7 @@ import (
 
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
 
 func TestPostgresJobRepositoryIntegration(t *testing.T) {
@@ -26,7 +27,7 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 	}
 	defer pool.Close()
 
-	repo := NewPostgresJobRepository(pool)
+	repo := repositories.NewPostgresJobRepository(pool)
 
 	baseID := time.Now().UnixNano()
 	jobID := baseID
@@ -96,7 +97,7 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 		Title:       "Duplicate",
 		Description: "Duplicate job",
 	}
-	if err := repo.Create(ctx, duplicate); !errors.Is(err, ErrJobAlreadyExists) {
+	if err := repo.Create(ctx, duplicate); !errors.Is(err, repositories.ErrJobAlreadyExists) {
 		t.Errorf("expected ErrJobAlreadyExists, got %v", err)
 	}
 
@@ -113,7 +114,7 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 	}
 
 	_, err = repo.GetByID(ctx, baseID+100)
-	if !errors.Is(err, ErrJobNotFound) {
+	if !errors.Is(err, repositories.ErrJobNotFound) {
 		t.Errorf("expected ErrJobNotFound, got %v", err)
 	}
 
@@ -129,7 +130,7 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 	}
 
 	status := models.JobStatusOpen
-	jobs, total, err := repo.List(ctx, JobFilter{
+	jobs, total, err := repo.List(ctx, repositories.JobFilter{
 		Status: &status,
 		Limit:  500,
 		Offset: 0,
@@ -155,8 +156,8 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 		t.Error("List did not return both created jobs")
 	}
 
-	updated, rescoring, err := repo.Update(ctx, jobID, JobPatch{
-		Title: Field[string]{
+	updated, rescoring, err := repo.Update(ctx, jobID, repositories.JobPatch{
+		Title: repositories.Field[string]{
 			Set:   true,
 			Value: "Senior Backend Engineer",
 		},
@@ -172,8 +173,8 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 	}
 
 	newDescription := "Go backend developer with distributed systems experience"
-	updated, rescoring, err = repo.Update(ctx, jobID, JobPatch{
-		Description: Field[string]{
+	updated, rescoring, err = repo.Update(ctx, jobID, repositories.JobPatch{
+		Description: repositories.Field[string]{
 			Set:   true,
 			Value: newDescription,
 		},
@@ -188,8 +189,8 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 		t.Errorf("expected version 2, got %d", updated.Version)
 	}
 
-	updated, rescoring, err = repo.Update(ctx, jobID, JobPatch{
-		Location: Field[*string]{
+	updated, rescoring, err = repo.Update(ctx, jobID, repositories.JobPatch{
+		Location: repositories.Field[*string]{
 			Set:   true,
 			Value: nil,
 		},
@@ -219,7 +220,7 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 		t.Errorf("expected CLOSED status, got %q", closedJob.Status)
 	}
 
-	if err := repo.Close(ctx, baseID+200); !errors.Is(err, ErrJobNotFound) {
+	if err := repo.Close(ctx, baseID+200); !errors.Is(err, repositories.ErrJobNotFound) {
 		t.Errorf("expected ErrJobNotFound from Close, got %v", err)
 	}
 
@@ -277,7 +278,7 @@ func TestPostgresJobRepositoryIntegration(t *testing.T) {
 	}
 
 	_, err = repo.Delete(ctx, baseID+300)
-	if !errors.Is(err, ErrJobNotFound) {
+	if !errors.Is(err, repositories.ErrJobNotFound) {
 		t.Errorf("expected ErrJobNotFound from Delete, got %v", err)
 	}
 }

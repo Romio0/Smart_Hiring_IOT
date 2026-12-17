@@ -1,4 +1,4 @@
-package workers
+package tests
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/kafka"
 	redisstore "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/redis"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/workers"
 )
 
 type fakeScoringApplicationRepo struct {
@@ -173,12 +174,12 @@ func newScoringTestHandler(
 	app *models.Application,
 	job *models.Job,
 	ranking *fakeScoringRankingStore,
-) (*ScoringApplicationHandler, *fakeScoringApplicationRepo) {
+) (*workers.ScoringApplicationHandler, *fakeScoringApplicationRepo) {
 	t.Helper()
 
 	appRepo := &fakeScoringApplicationRepo{app: app}
 
-	handler, err := NewScoringApplicationHandler(
+	handler, err := workers.NewScoringApplicationHandler(
 		appRepo,
 		&fakeScoringJobRepo{job: job},
 		ranking,

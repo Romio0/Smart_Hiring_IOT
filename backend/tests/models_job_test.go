@@ -1,14 +1,15 @@
-package models
+package tests
 
 import (
 	"encoding/json"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"testing"
 )
 
 func TestJobRequirementsJSONUsesDatabaseKeys(t *testing.T) {
-	requirements := JobRequirements{
+	requirements := models.JobRequirements{
 		MinYearsExperience: 3,
-		MinEducation:       EducationBachelor,
+		MinEducation:       models.EducationBachelor,
 	}
 
 	data, err := json.Marshal(requirements)

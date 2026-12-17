@@ -1,9 +1,10 @@
-package scoring
+package tests
 
 import (
 	"strings"
 	"testing"
 
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/services/scoring"
 	"github.com/giraffesyo/pdf/pdftest"
 )
 
@@ -23,7 +24,7 @@ func TestExtractPDFTextRealStructure(t *testing.T) {
 		pdftest.Helvetica(),
 	)
 
-	got, err := ExtractPDFText(pdfData)
+	got, err := scoring.ExtractPDFText(pdfData)
 	if err != nil {
 		t.Fatalf("ExtractPDFText returned error: %v", err)
 	}

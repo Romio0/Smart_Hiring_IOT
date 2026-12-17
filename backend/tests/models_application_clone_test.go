@@ -1,6 +1,9 @@
-package models
+package tests
 
-import "testing"
+import (
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
+	"testing"
+)
 
 func TestApplicationCloneDoesNotShareMutableFields(t *testing.T) {
 	phone := "123"
@@ -8,10 +11,10 @@ func TestApplicationCloneDoesNotShareMutableFields(t *testing.T) {
 	score := 80.0
 	version := int32(2)
 	note := "note"
-	app := &Application{
+	app := &models.Application{
 		Phone: &phone, Location: &location, Score: &score, ScoredVersion: &version,
 		DecisionNote: &note, Skills: []string{"Go"}, MatchedSkills: []string{"SQL"},
-		MissingSkills: []string{"Docker"}, Breakdown: &ScoreBreakdown{Skills: 90},
+		MissingSkills: []string{"Docker"}, Breakdown: &models.ScoreBreakdown{Skills: 90},
 	}
 	clone := app.Clone()
 	clone.Skills[0] = "Python"

@@ -1,18 +1,13 @@
-package models
+package tests
 
 import (
 	"encoding/json"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"testing"
 )
 
 func TestJobChangeTypeValues(t *testing.T) {
-	types := []JobChangeType{
-		ChangeTopChanged,
-		ChangeDecisionChanged,
-		ChangeJobUpdated,
-		ChangeRescoreCompleted,
-		ChangeJobClosed,
-	}
+	types := []models.JobChangeType{models.ChangeTopChanged, models.ChangeDecisionChanged, models.ChangeJobUpdated, models.ChangeRescoreCompleted, models.ChangeJobClosed}
 
 	expected := []string{
 		"TOP_CHANGED",
@@ -30,10 +25,10 @@ func TestJobChangeTypeValues(t *testing.T) {
 }
 
 func TestJobChangeJSON(t *testing.T) {
-	change := JobChange{
+	change := models.JobChange{
 		JobID: 1001,
 		Seq:   1,
-		Type:  ChangeJobUpdated,
+		Type:  models.ChangeJobUpdated,
 		Payload: map[string]any{
 			"title":   "Backend Developer",
 			"version": float64(2),

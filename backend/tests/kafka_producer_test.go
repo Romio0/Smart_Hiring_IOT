@@ -1,4 +1,4 @@
-package kafka
+package tests
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/kafka"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -22,9 +23,9 @@ func TestProducerPublishApplication(t *testing.T) {
 	applicationID := "integration-test-" +
 		strconv.FormatInt(time.Now().UnixNano(), 10)
 
-	message := ApplicationMessage{
+	message := kafka.ApplicationMessage{
 		ApplicationID: applicationID,
-		Candidate: Candidate{
+		Candidate: kafka.Candidate{
 			Name:  "Test Candidate",
 			Email: "test@example.com",
 		},
@@ -33,7 +34,7 @@ func TestProducerPublishApplication(t *testing.T) {
 		ReceivedAt: time.Now().UTC(),
 	}
 
-	producer, err := NewProducer(brokers)
+	producer, err := kafka.NewProducer(brokers)
 	if err != nil {
 		t.Fatalf("create producer: %v", err)
 	}
@@ -60,7 +61,7 @@ func TestProducerPublishApplication(t *testing.T) {
 	consumer, err := kgo.NewClient(
 		kgo.SeedBrokers(brokers...),
 		kgo.ConsumerGroup(consumerGroup),
-		kgo.ConsumeTopics(ApplicationsTopic),
+		kgo.ConsumeTopics(kafka.ApplicationsTopic),
 		kgo.ConsumeResetOffset(kgo.NewOffset().AtStart()),
 	)
 	if err != nil {
@@ -94,7 +95,7 @@ func TestProducerPublishApplication(t *testing.T) {
 
 			found = true
 
-			received, err := DecodeApplicationMessage(record.Value)
+			received, err := kafka.DecodeApplicationMessage(record.Value)
 			if err != nil {
 				t.Errorf("decode received message: %v", err)
 				return
