@@ -200,6 +200,10 @@ func (h *JobHandlers) ListJobs(w http.ResponseWriter, r *http.Request) {
 		view := toJobView(&jobs[i])
 		if h.cache != nil {
 			counters, err := h.cache.GetJobCounters(r.Context(), jobs[i].JobID)
+			if errors.Is(err, redis.ErrJobNotFound) {
+				views = append(views, view)
+				continue
+			}
 			if err != nil {
 				WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to fetch job counters")
 				return

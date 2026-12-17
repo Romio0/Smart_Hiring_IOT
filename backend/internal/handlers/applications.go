@@ -16,6 +16,7 @@ import (
 
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/services/scoring"
 )
 
 const (
@@ -26,7 +27,9 @@ const (
 )
 
 type ApplicationHandlers struct {
-	repo repositories.ApplicationRepository
+	repo      repositories.ApplicationRepository
+	publisher ApplicationPublisher
+	store     ApplicationStore
 }
 
 func NewApplicationHandlers(repo repositories.ApplicationRepository) *ApplicationHandlers {
@@ -174,6 +177,9 @@ func (h *ApplicationHandlers) CreateApplication(w http.ResponseWriter, r *http.R
 		writeApplicationRepoError(w, err)
 		return
 	}
+	if !h.queue(w, r, []*models.Application{app}) {
+		return
+	}
 	WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID})
 }
 
@@ -226,6 +232,9 @@ func (h *ApplicationHandlers) BatchApplications(w http.ResponseWriter, r *http.R
 		writeApplicationRepoError(w, err)
 		return
 	}
+	if !h.queue(w, r, result.AcceptedApplications) {
+		return
+	}
 	WriteJSON(w, http.StatusAccepted, result)
 }
 
@@ -276,12 +285,16 @@ func (h *ApplicationHandlers) UploadApplication(w http.ResponseWriter, r *http.R
 		return
 	}
 	input := applicationInput{ApplicationID: r.FormValue("application_id"), Candidate: candidateInput{Name: r.FormValue("name"), Email: r.FormValue("email"), Phone: optionalMultipartValue(r.MultipartForm, "phone"), Location: optionalMultipartValue(r.MultipartForm, "location")}}
-	if ext == ".txt" {
-		if !utf8.Valid(raw) {
-			WriteError(w, http.StatusUnprocessableEntity, "UNREADABLE_CV", "TXT file must contain valid UTF-8 text")
-			return
-		}
-		input.CVText = string(raw)
+	if ext == ".txt" && !utf8.Valid(raw) {
+		WriteError(w, http.StatusUnprocessableEntity, "UNREADABLE_CV", "TXT file must contain valid UTF-8 text")
+		return
+	}
+	text := string(raw)
+	if ext != ".txt" {
+		text, _ = scoring.ExtractCVText(header.Filename, raw)
+	}
+	if strings.TrimSpace(text) != "" {
+		input.CVText = text
 		app, err := input.toModel(jobID)
 		if err != nil {
 			writeApplicationRepoError(w, err)
@@ -293,6 +306,9 @@ func (h *ApplicationHandlers) UploadApplication(w http.ResponseWriter, r *http.R
 				return
 			}
 			writeApplicationRepoError(w, err)
+			return
+		}
+		if !h.queue(w, r, []*models.Application{app}) {
 			return
 		}
 		WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID})
@@ -324,6 +340,7 @@ func (h *ApplicationHandlers) UploadApplication(w http.ResponseWriter, r *http.R
 		writeApplicationRepoError(w, err)
 		return
 	}
+	h.queueFailed(r.Context(), app)
 	WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID, "processing_status": models.ProcessingStatusFailed})
 }
 
@@ -349,7 +366,7 @@ func (h *ApplicationHandlers) GetApplication(w http.ResponseWriter, r *http.Requ
 		writeApplicationRepoError(w, err)
 		return
 	}
-	WriteJSON(w, http.StatusOK, applicationView(app, nil))
+	WriteJSON(w, http.StatusOK, applicationView(app, h.rank(r.Context(), app)))
 }
 
 func (h *ApplicationHandlers) ListApplications(w http.ResponseWriter, r *http.Request) {
@@ -432,7 +449,7 @@ func (h *ApplicationHandlers) ListApplications(w http.ResponseWriter, r *http.Re
 	}
 	views := make([]map[string]any, 0, len(apps))
 	for i := range apps {
-		views = append(views, applicationView(&apps[i], nil))
+		views = append(views, applicationView(&apps[i], h.rank(r.Context(), &apps[i])))
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"job_id": jobID, "total": total, "limit": filter.Limit, "offset": filter.Offset, "applications": views})
 }

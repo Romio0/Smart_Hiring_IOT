@@ -9,9 +9,19 @@ import (
 	"testing"
 
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/handlers"
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/kafka"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
+
+type fakeRescorePublisher struct {
+	messages []kafka.RescoreMessage
+}
+
+func (p *fakeRescorePublisher) PublishRescore(_ context.Context, m kafka.RescoreMessage) error {
+	p.messages = append(p.messages, m)
+	return nil
+}
 
 type fakeJobStore struct {
 	jobs      map[int64]models.Job
@@ -180,6 +190,8 @@ func TestListJobsHandlerPaginationDefaults(t *testing.T) {
 func TestUpdateJobScoringFieldsIncrementsVersion(t *testing.T) {
 	repo := &fakeJobStore{jobs: map[int64]models.Job{2001: {JobID: 2001, Title: "Backend", Description: "Old", Version: 1, Requirements: models.JobRequirements{RequiredSkills: []models.SkillRequirement{{Name: "go", Weight: 1}}, MinEducation: models.EducationNone}}}}
 	h := handlers.NewJobHandlers(repo)
+	publisher := &fakeRescorePublisher{}
+	h.SetRescorePublisher(publisher)
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/jobs/2001", strings.NewReader(`{"description":"New description"}`))
 	req.SetPathValue("job_id", "2001")
@@ -193,6 +205,9 @@ func TestUpdateJobScoringFieldsIncrementsVersion(t *testing.T) {
 	}
 	if got["version"] != float64(2) || got["rescoring"] != true {
 		t.Fatalf("unexpected update response: %#v", got)
+	}
+	if len(publisher.messages) != 1 || publisher.messages[0].Version != 2 {
+		t.Fatalf("expected one rescore message for version 2, got %#v", publisher.messages)
 	}
 }
 

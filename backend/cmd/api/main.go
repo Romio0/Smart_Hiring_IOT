@@ -149,6 +149,8 @@ func main() {
 
 	// Connect job updates to the rescore topic.
 	jobHandlers.SetRescorePublisher(applicationProducer)
+	applicationHandlers.SetPublisher(applicationProducer)
+	applicationHandlers.SetStore(store)
 
 	// Initialize application worker.
 	applicationWorker, err := workers.NewApplicationWorker(
