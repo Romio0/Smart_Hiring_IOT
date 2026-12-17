@@ -199,11 +199,7 @@ func (h *JobHandlers) ListJobs(w http.ResponseWriter, r *http.Request) {
 	for i := range jobs {
 		view := toJobView(&jobs[i])
 		if h.cache != nil {
-			counters, err := h.cache.GetJobCounters(r.Context(), jobs[i].JobID)
-			if errors.Is(err, redis.ErrJobNotFound) {
-				views = append(views, view)
-				continue
-			}
+			counters, err := h.countersFor(r.Context(), jobs[i].JobID)
 			if err != nil {
 				WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to fetch job counters")
 				return
@@ -237,20 +233,18 @@ func (h *JobHandlers) GetJob(w http.ResponseWriter, r *http.Request) {
 	}
 	view := toJobView(job)
 	if h.cache != nil {
-		counters, err := h.cache.GetJobCounters(r.Context(), id)
-		if err != nil && !errors.Is(err, redis.ErrJobNotFound) {
+		counters, err := h.countersFor(r.Context(), id)
+		if err != nil {
 			WriteError(w, 503, "UNAVAILABLE", "failed to fetch job counters")
 			return
 		}
-		if err == nil {
-			view.Counters = jobCounters{
-				Received:    counters.Funnel.Received,
-				Scored:      counters.Funnel.Scored,
-				KnockedOut:  counters.Funnel.KnockedOut,
-				Shortlisted: counters.Funnel.Shortlisted,
-			}
-			view.ChangeSeq = counters.ChangeSeq
+		view.Counters = jobCounters{
+			Received:    counters.Funnel.Received,
+			Scored:      counters.Funnel.Scored,
+			KnockedOut:  counters.Funnel.KnockedOut,
+			Shortlisted: counters.Funnel.Shortlisted,
 		}
+		view.ChangeSeq = counters.ChangeSeq
 	}
 	WriteJSON(w, 200, view)
 }
@@ -274,6 +268,20 @@ func (h *JobHandlers) RescoreJob(w http.ResponseWriter, r *http.Request) {
 	if h.rescorePublisher == nil {
 		WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "rescore publisher is unavailable")
 		return
+	}
+
+	if bumper, ok := h.repo.(jobVersionBumper); ok {
+		job, err = bumper.BumpVersion(r.Context(), id)
+		if err != nil {
+			WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to start rescore")
+			return
+		}
+		if h.cache != nil {
+			if err := h.cache.SyncUpdateJob(r.Context(), jobSyncConfig(job), false); err != nil {
+				WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "job version was bumped but cache synchronization failed")
+				return
+			}
+		}
 	}
 
 	message := kafka.RescoreMessage{

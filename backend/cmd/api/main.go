@@ -151,6 +151,7 @@ func main() {
 	jobHandlers.SetRescorePublisher(applicationProducer)
 	applicationHandlers.SetPublisher(applicationProducer)
 	applicationHandlers.SetStore(store)
+	applicationHandlers.SetJobSyncer(jobHandlers.EnsureJobCached)
 
 	// Initialize application worker.
 	applicationWorker, err := workers.NewApplicationWorker(

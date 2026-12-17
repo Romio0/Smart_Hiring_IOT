@@ -558,12 +558,14 @@ func (r *PostgresApplicationRepository) BatchUpdateScores(ctx context.Context, r
 				breakdown = v.breakdown,
 				matched_skills = v.matched_skills,
 				missing_skills = v.missing_skills,
+				years_experience = v.years_experience,
+				education = v.education,
 				knocked_out = v.knocked_out,
 				scored_version = v.scored_version,
 				scored_at = v.scored_at
 			FROM (VALUES `)
 
-		args := make([]any, 0, len(batch)*9)
+		args := make([]any, 0, len(batch)*11)
 
 		for i, app := range batch {
 
@@ -585,15 +587,19 @@ func (r *PostgresApplicationRepository) BatchUpdateScores(ctx context.Context, r
 			}
 
 			p := len(args) + 1
-			fmt.Fprintf(&query, "($%d::varchar,$%d::bigint,$%d::numeric,$%d::jsonb,$%d::text[],$%d::text[],$%d::boolean,$%d::integer,$%d::timestamptz)", p, p+1, p+2, p+3, p+4, p+5, p+6, p+7, p+8)
+			fmt.Fprintf(&query, "($%d::varchar,$%d::bigint,$%d::numeric,$%d::jsonb,$%d::text[],$%d::text[],$%d::numeric,$%d::varchar,$%d::boolean,$%d::integer,$%d::timestamptz)", p, p+1, p+2, p+3, p+4, p+5, p+6, p+7, p+8, p+9, p+10)
 
-			args = append(args, app.ApplicationID, app.JobID, *app.Score, breakdown, app.MatchedSkills, app.MissingSkills, app.KnockedOut, *app.ScoredVersion, scoredAt)
+			education := string(app.Education)
+			if education == "" {
+				education = string(models.EducationNone)
+			}
+			args = append(args, app.ApplicationID, app.JobID, *app.Score, breakdown, app.MatchedSkills, app.MissingSkills, app.YearsExperience, education, app.KnockedOut, *app.ScoredVersion, scoredAt)
 		}
 
 		query.WriteString(`) AS v(
 			application_id, job_id, score, breakdown,
-			matched_skills, missing_skills, knocked_out,
-			scored_version, scored_at
+			matched_skills, missing_skills, years_experience, education,
+			knocked_out, scored_version, scored_at
 		)
 		WHERE a.application_id = v.application_id
 		  AND a.job_id = v.job_id

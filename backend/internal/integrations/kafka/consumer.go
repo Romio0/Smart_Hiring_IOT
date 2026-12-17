@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 
 	"github.com/twmb/franz-go/pkg/kgo"
 )
@@ -115,38 +116,27 @@ func (c *Consumer) Start(ctx context.Context) error {
 
 			message, err := DecodeApplicationMessage(record.Value)
 			if err != nil {
-				processingErr = fmt.Errorf(
-					"decode application message: %w",
-					err,
-				)
-				return
+				log.Printf("skipping bad kafka message at partition %d offset %d: %v", record.Partition, record.Offset, err)
+			} else {
+				operation := fmt.Sprintf("application %s", message.ApplicationID)
+				err = retryUntilSuccess(ctx, "process "+operation, func() error {
+					err := c.handler(ctx, message)
+					if errors.Is(err, ErrPermanent) {
+						log.Printf("skipping %s: %v", operation, err)
+						return nil
+					}
+					return err
+				})
+				if err != nil {
+					processingErr = fmt.Errorf("process %s: %w", operation, err)
+					return
+				}
 			}
 
-			operation := fmt.Sprintf(
-				"application %s",
-				message.ApplicationID,
-			)
-
-			// Process the message once.
-			// If processing fails, do not commit the record.
-			if err := c.handler(ctx, message); err != nil {
-				processingErr = fmt.Errorf(
-					"process application %s: %w",
-					message.ApplicationID,
-					err,
-				)
-				return
-			}
-
-			// Commit only after successful processing.
-			if err := retryUntilSuccess(ctx, "commit "+operation, func() error {
+			if err := retryUntilSuccess(ctx, "commit record", func() error {
 				return c.client.CommitRecords(ctx, record)
 			}); err != nil {
-				processingErr = fmt.Errorf(
-					"commit application %s: %w",
-					message.ApplicationID,
-					err,
-				)
+				processingErr = fmt.Errorf("commit record: %w", err)
 			}
 		})
 

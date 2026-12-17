@@ -76,17 +76,17 @@ func (h *ScoringApplicationHandler) HandleApplication(
 		return err
 	}
 	if err := message.Validate(); err != nil {
-		return fmt.Errorf("validate application message: %w", err)
+		return kafka.Permanent(fmt.Errorf("validate application message: %w", err))
 	}
 
 	app, err := h.applications.GetByID(ctx, message.ApplicationID)
 	if err != nil {
 		if errors.Is(err, repositories.ErrApplicationNotFound) {
-			return fmt.Errorf(
-				"application %s not found in PostgreSQL; retry required: %w",
+			return kafka.Permanent(fmt.Errorf(
+				"application %s not found in PostgreSQL: %w",
 				message.ApplicationID,
 				err,
-			)
+			))
 		}
 
 		return fmt.Errorf(
@@ -99,12 +99,12 @@ func (h *ScoringApplicationHandler) HandleApplication(
 		return errors.New("application repository returned nil application")
 	}
 	if app.JobID != message.JobID {
-		return fmt.Errorf(
+		return kafka.Permanent(fmt.Errorf(
 			"application %s belongs to job %d, message references job %d",
 			app.ApplicationID,
 			app.JobID,
 			message.JobID,
-		)
+		))
 	}
 
 	// A permanently failed application should not be scored again.
@@ -122,6 +122,9 @@ func (h *ScoringApplicationHandler) HandleApplication(
 	}
 
 	job, err := h.jobs.GetByID(ctx, message.JobID)
+	if errors.Is(err, repositories.ErrJobNotFound) {
+		return kafka.Permanent(fmt.Errorf("load job %d: %w", message.JobID, err))
+	}
 	if err != nil {
 		return fmt.Errorf("load job %d: %w", message.JobID, err)
 	}
@@ -156,7 +159,7 @@ func (h *ScoringApplicationHandler) HandleApplication(
 
 	result, err := scoring.ScoreCandidate(job, candidate)
 	if err != nil {
-		return fmt.Errorf("score application %s: %w", message.ApplicationID, err)
+		return h.markApplicationFailed(ctx, app.JobID, app.ApplicationID, err)
 	}
 
 	// Copy the scoring result into the existing shared Application model.
