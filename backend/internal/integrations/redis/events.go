@@ -75,6 +75,37 @@ func (s *Store) appendAndPublishEvent(ctx context.Context, jobID int64, eventTyp
 	return seq, toString(raw[1]), nil
 }
 
+var readChangesScript = goredis.NewScript(`
+local key      = KEYS[1]
+local afterSeq = tonumber(ARGV[1])
+local maxItems = tonumber(ARGV[2])
+
+local len = redis.call('LLEN', key)
+if len == 0 then
+    return {0, 0}
+end
+
+local oldest = cjson.decode(redis.call('LINDEX', key, 0)).seq
+local newest = cjson.decode(redis.call('LINDEX', key, -1)).seq
+
+local res = {oldest, newest}
+if afterSeq >= newest then
+    return res
+end
+
+-- seqs in the feed are contiguous, so the index of the next event is direct
+local startIdx = 0
+if afterSeq >= oldest then
+    startIdx = afterSeq - oldest + 1
+end
+
+local items = redis.call('LRANGE', key, startIdx, startIdx + maxItems - 1)
+for i = 1, #items do
+    res[#res + 1] = items[i]
+end
+return res
+`)
+
 func (s *Store) GetChanges(ctx context.Context, jobID int64, afterSeq int64, limit int, types []string) (*ChangesResponse, error) {
 	exists, err := s.rdb.SIsMember(ctx, KeyJobsIDs, strconv.FormatInt(jobID, 10)).Result()
 	if err != nil {
@@ -102,82 +133,61 @@ func (s *Store) GetChanges(ctx context.Context, jobID int64, afterSeq int64, lim
 		}
 	}
 
-	changesKey := KeyJobChanges(jobID)
-	listLen, err := s.rdb.LLen(ctx, changesKey).Result()
-	if err != nil {
-		return nil, fmt.Errorf("llen changes: %w", err)
-	}
-
 	resp := &ChangesResponse{
 		JobID:     jobID,
 		NextSeq:   afterSeq,
 		Truncated: false,
 		Changes:   []map[string]any{},
 	}
-	if listLen == 0 {
-		return resp, nil
-	}
 
-	oldestRaw, err := s.rdb.LIndex(ctx, changesKey, 0).Result()
-	if err != nil {
-		return nil, fmt.Errorf("lindex oldest change: %w", err)
-	}
-	newestRaw, err := s.rdb.LIndex(ctx, changesKey, -1).Result()
-	if err != nil {
-		return nil, fmt.Errorf("lindex newest change: %w", err)
-	}
-
-	oldestSeq, _ := extractSeqAndType(oldestRaw)
-	newestSeq, _ := extractSeqAndType(newestRaw)
-
-	if oldestSeq > 1 && afterSeq < oldestSeq-1 {
-		resp.Truncated = true
-	}
-	if afterSeq >= newestSeq {
-		return resp, nil
-	}
-
-	startIdx := int64(0)
-	if afterSeq >= oldestSeq {
-		startIdx = afterSeq - oldestSeq
-	}
-
-	const batchSize int64 = 500
-	for cursor := startIdx; cursor < listLen && len(resp.Changes) < limit; cursor += batchSize {
-		end := cursor + batchSize - 1
-		if end >= listLen {
-			end = listLen - 1
-		}
-		items, err := s.rdb.LRange(ctx, changesKey, cursor, end).Result()
+	const batchSize = 500
+	cursor := afterSeq
+	first := true
+	for len(resp.Changes) < limit {
+		raw, err := readChangesScript.Run(ctx, s.rdb, []string{KeyJobChanges(jobID)}, cursor, batchSize).Slice()
 		if err != nil {
-			return nil, fmt.Errorf("lrange changes: %w", err)
+			return nil, fmt.Errorf("read changes lua failed: %w", err)
 		}
+		if len(raw) < 2 {
+			return nil, fmt.Errorf("unexpected read changes result")
+		}
+		oldestSeq, newestSeq := toInt64(raw[0]), toInt64(raw[1])
+		if first {
+			first = false
+			if oldestSeq > 1 && afterSeq < oldestSeq-1 {
+				resp.Truncated = true
+			}
+		}
+		items := raw[2:]
 		if len(items) == 0 {
 			break
 		}
 
-		for _, raw := range items {
+		for _, it := range items {
 			var ev map[string]any
-			if err := json.Unmarshal([]byte(raw), &ev); err != nil {
+			if err := json.Unmarshal([]byte(toString(it)), &ev); err != nil {
 				continue
 			}
 			seq := toInt64(ev["seq"])
-			if seq <= afterSeq {
+			if seq <= cursor {
 				continue
 			}
+			cursor = seq
 			resp.NextSeq = seq
 
 			if len(typeFilter) > 0 {
-				evType := strings.ToUpper(toString(ev["type"]))
-				if _, ok := typeFilter[evType]; !ok {
+				if _, ok := typeFilter[strings.ToUpper(toString(ev["type"]))]; !ok {
 					continue
 				}
 			}
-
 			resp.Changes = append(resp.Changes, ev)
 			if len(resp.Changes) >= limit {
 				break
 			}
+		}
+
+		if cursor >= newestSeq || len(items) < batchSize {
+			break
 		}
 	}
 

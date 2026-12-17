@@ -1,0 +1,170 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jobs Management | Smart Hiring</title>
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/jobs.css">
+</head>
+<body>
+
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="logo">Smart Hiring</div>
+        <nav class="sidebar-nav">
+            <a href="dashboard.html">Dashboard</a>
+            <a href="jobs.html" class="active">Jobs</a>
+            <a href="applications.html">Applications</a>
+            <a href="leaderboard.html">Leaderboard</a>
+        </nav>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="page-header">
+            <div>
+                <h1>Jobs Management</h1>
+                <p>Manage your recruitment opportunities</p>
+            </div>
+            <button class="btn btn-primary" id="show-job-form">
+                + Create New Job
+            </button>
+        </header>
+
+        <section class="jobs-stats">
+            <div class="card stat-card">
+                <span>Total Jobs</span>
+                <strong id="total-jobs">0</strong>
+            </div>
+            <div class="card stat-card">
+                <span>Open Jobs</span>
+                <strong id="open-jobs">0</strong>
+            </div>
+            <div class="card stat-card">
+                <span>Closed Jobs</span>
+                <strong id="closed-jobs">0</strong>
+            </div>
+        </section>
+
+        <section class="card job-form-section hidden" id="job-form-section">
+            <div class="section-heading">
+                <h2>Create New Job</h2>
+                <button class="close-form" id="hide-job-form" type="button">✕</button>
+            </div>
+
+            <form id="job-form">
+                <div class="form-grid">
+
+                    <div class="form-group">
+                        <label for="job-id">Job ID</label>
+                        <input class="form-control" id="job-id"
+                               type="number" min="1" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="job-title">Job Title</label>
+                        <input class="form-control" id="job-title"
+                               type="text" maxlength="200" required>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="job-location">Location</label>
+                        <input class="form-control" id="job-location"
+                               type="text" placeholder="Cairo, Egypt">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="job-experience">Minimum Experience (years)</label>
+                        <input class="form-control" id="job-experience"
+                               type="number" min="0" max="60" value="0">
+                    </div>
+
+                    <div class="form-group">
+                        <label for="job-education">Minimum Education</label>
+                        <select class="form-control" id="job-education">
+                            <option value="NONE">None</option>
+                            <option value="HIGH_SCHOOL">High School</option>
+                            <option value="BACHELOR">Bachelor</option>
+                            <option value="MASTER">Master</option>
+                            <option value="PHD">PhD</option>
+                        </select>
+                    </div>
+
+                    <div class="form-group">
+                        <label for="job-top-n">Top Candidates</label>
+                        <input class="form-control" id="job-top-n"
+                               type="number" min="1" max="100" value="10">
+                    </div>
+
+                </div>
+
+                <div class="form-group">
+                    <label for="job-description">Job Description</label>
+                    <textarea class="form-control" id="job-description"
+                              rows="4" required></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label for="required-skills">Required Skills</label>
+                    <input class="form-control" id="required-skills"
+                           placeholder="Go, PostgreSQL, Redis" required>
+                    <small>Separate skills with commas.</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="nice-skills">Nice to Have Skills</label>
+                    <input class="form-control" id="nice-skills"
+                           placeholder="Docker, Kafka">
+                </div>
+
+                <div class="form-options">
+                    <label><input type="checkbox" id="job-remote"> Remote Job</label>
+                    <label><input type="checkbox" id="job-blind-review"> Blind Review</label>
+                </div>
+
+                <div class="form-actions">
+                    <button class="btn btn-primary" type="submit">Save Job</button>
+                    <button class="btn btn-light" type="reset">Clear</button>
+                </div>
+            </form>
+        </section>
+
+        <section class="jobs-toolbar">
+            <input class="form-control" id="job-search"
+                   type="search" placeholder="Search by job title or ID...">
+
+            <select class="form-control" id="job-status-filter">
+                <option value="ALL">All Jobs</option>
+                <option value="OPEN">Open</option>
+                <option value="CLOSED">Closed</option>
+            </select>
+        </section>
+
+        <section class="table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Job ID</th>
+                        <th>Title</th>
+                        <th>Location</th>
+                        <th>Status</th>
+                        <th>Applications</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="jobs-table"></tbody>
+            </table>
+        </section>
+
+        <p id="jobs-message" class="jobs-message" role="status"></p>
+
+    </main>
+</div>
+
+<script src="../js/api.js" defer></script>
+<script src="../js/jobs.js" defer></script>
+</body>
+</html>

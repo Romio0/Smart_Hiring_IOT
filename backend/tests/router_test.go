@@ -29,8 +29,9 @@ func createTestRouteHandlers() handlers.RouteHandlers {
 		GetJob:    mockHandler("GetJob"),
 		UpdateJob: mockHandler("UpdateJob"),
 		CloseJob:  mockHandler("CloseJob"),
+		DeleteJob: mockHandler("DeleteJob"),
 
-		// Routes 6-17 are intentionally nil for fallback tests.
+		// Routes 6-16 are intentionally nil for fallback tests.
 
 		// Routes 18-19: System Monitoring
 		Health:      mockHandler("Health"),
@@ -81,6 +82,12 @@ func TestRouterRoutes(t *testing.T) {
 			method:          http.MethodPost,
 			path:            "/api/v1/jobs/2001/close",
 			expectedHandler: "CloseJob",
+		},
+		{
+			name:            "Delete Job",
+			method:          http.MethodDelete,
+			path:            "/api/v1/jobs/2001",
+			expectedHandler: "DeleteJob",
 		},
 		{
 			name:            "Health",
@@ -228,11 +235,6 @@ func TestRouterUnimplementedRoutes(t *testing.T) {
 			name:   "Rescore Job",
 			method: http.MethodPost,
 			path:   "/api/v1/jobs/2001/rescore",
-		},
-		{
-			name:   "Delete Job",
-			method: http.MethodDelete,
-			path:   "/api/v1/jobs/2001",
 		},
 	}
 

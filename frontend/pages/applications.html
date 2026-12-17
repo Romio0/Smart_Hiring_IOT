@@ -1,0 +1,221 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Applications | Smart Hiring</title>
+
+    <link rel="stylesheet" href="../css/style.css">
+    <link rel="stylesheet" href="../css/applications.css">
+
+    <script src="../js/api.js" defer></script>
+    <script src="../js/applications.js" defer></script>
+</head>
+<body>
+
+<div class="app-layout">
+
+    <aside class="sidebar">
+        <div class="logo">Smart Hiring</div>
+
+        <nav class="sidebar-nav">
+            <a href="dashboard.html">Dashboard</a>
+            <a href="jobs.html">Jobs</a>
+            <a href="applications.html" class="active">Applications</a>
+            <a href="leaderboard.html">Leaderboard</a>
+        </nav>
+    </aside>
+
+    <main class="main-content">
+
+        <header class="page-header">
+            <div>
+                <h1>Applications</h1>
+                <p>Search, review and manage job applicants.</p>
+            </div>
+        </header>
+
+        <section class="card applications-summary">
+            <div>
+                <span>Total Applications</span>
+                <strong id="total-applications">0</strong>
+            </div>
+
+            <div>
+                <span>Showing</span>
+                <strong id="showing-applications">0</strong>
+            </div>
+
+            <div>
+                <span>Job ID</span>
+                <strong id="current-job-id">2001</strong>
+            </div>
+        </section>
+
+        <section class="card filters-card">
+            <h2>Search & Filters</h2>
+
+            <div class="filters-grid">
+
+                <div>
+                    <label for="search-input">Search Candidate</label>
+                    <input
+                        type="text"
+                        id="search-input"
+                        class="form-control"
+                        placeholder="Name or email..."
+                    >
+                </div>
+
+                <div>
+                    <label for="decision-filter">Decision</label>
+                    <select id="decision-filter" class="form-control">
+                        <option value="all">All Decisions</option>
+                        <option value="new">New</option>
+                        <option value="shortlisted">Shortlisted</option>
+                        <option value="rejected">Rejected</option>
+                        <option value="hired">Hired</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="processing-filter">Processing Status</label>
+                    <select id="processing-filter" class="form-control">
+                        <option value="all">All Statuses</option>
+                        <option value="queued">Queued</option>
+                        <option value="scored">Scored</option>
+                        <option value="failed">Failed</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="min-score">Minimum Score</label>
+                    <input
+                        type="number"
+                        id="min-score"
+                        class="form-control"
+                        min="0"
+                        max="100"
+                        value="0"
+                    >
+                </div>
+
+                <div>
+                    <label for="skill-filter">Required Skill</label>
+                    <input
+                        type="text"
+                        id="skill-filter"
+                        class="form-control"
+                        placeholder="e.g. python"
+                    >
+                </div>
+
+                <div>
+                    <label for="knocked-out-filter">Knock-out</label>
+                    <select id="knocked-out-filter" class="form-control">
+                        <option value="all">All Candidates</option>
+                        <option value="true">Knocked Out</option>
+                        <option value="false">Not Knocked Out</option>
+                    </select>
+                </div>
+
+                <div>
+                    <label for="sort-filter">Sort By</label>
+                    <select id="sort-filter" class="form-control">
+                        <option value="score">Score</option>
+                        <option value="applied_at">Application Date</option>
+                        <option value="name">Name</option>
+                    </select>
+                </div>
+
+            </div>
+
+            <div class="filter-actions">
+                <button id="apply-filters" class="btn btn-primary">
+                    Apply Filters
+                </button>
+
+                <button id="reset-filters" class="btn">
+                    Reset
+                </button>
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="section-heading">
+                <h2>Applicants</h2>
+                <span id="results-message">Loading applications...</span>
+            </div>
+
+            <div id="applications-error" class="error-message hidden"></div>
+
+            <div class="table-container">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Candidate</th>
+                            <th>Experience</th>
+                            <th>Education</th>
+                            <th>Score</th>
+                            <th>Rank</th>
+                            <th>Processing</th>
+                            <th>Decision</th>
+                            <th>Actions</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="applications-table">
+                        <tr>
+                            <td colspan="8" class="empty-cell">
+                                Loading applications...
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="pagination">
+                <button id="previous-page" class="btn" disabled>
+                    Previous
+                </button>
+
+                <span id="page-info">Page 1</span>
+
+                <button id="next-page" class="btn" disabled>
+                    Next
+                </button>
+            </div>
+        </section>
+
+        <section class="card details-card hidden" id="candidate-details">
+            <div class="section-heading">
+                <h2>Candidate Details</h2>
+                <button id="close-details" class="btn">Close</button>
+            </div>
+
+            <div id="details-content"></div>
+
+            <div class="decision-controls">
+                <label for="new-decision">Update Recruiter Decision</label>
+
+                <select id="new-decision" class="form-control">
+                    <option value="NEW">New</option>
+                    <option value="SHORTLISTED">Shortlisted</option>
+                    <option value="REJECTED">Rejected</option>
+                    <option value="HIRED">Hired</option>
+                </select>
+
+                <button id="save-decision" class="btn btn-primary">
+                    Save Decision
+                </button>
+
+                <p id="decision-message"></p>
+            </div>
+        </section>
+
+    </main>
+</div>
+
+</body>
+</html>

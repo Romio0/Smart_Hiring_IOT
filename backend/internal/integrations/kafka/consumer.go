@@ -22,19 +22,23 @@ type Consumer struct {
 	handler ApplicationHandler
 }
 
-// NewConsumer creates a production Kafka consumer.
+// NewConsumer creates the production Kafka consumer using the scoring-workers group.
 func NewConsumer(
 	brokers []string,
 	handler ApplicationHandler,
 ) (*Consumer, error) {
-	return newConsumer(
-		brokers,
-		ApplicationsConsumerGroup,
-		handler,
-	)
+	return NewConsumerWithGroup(brokers, ApplicationsConsumerGroup, handler)
 }
 
-// newConsumer creates a consumer with a configurable group ID.
+// NewConsumerWithGroup creates a Kafka consumer with an explicit consumer group.
+func NewConsumerWithGroup(
+	brokers []string,
+	groupID string,
+	handler ApplicationHandler,
+) (*Consumer, error) {
+	return newConsumer(brokers, groupID, handler)
+}
+
 func newConsumer(
 	brokers []string,
 	groupID string,
@@ -69,17 +73,24 @@ func newConsumer(
 	}, nil
 }
 
-// Start consumes application messages until the context is cancelled.
+// Start consumes and processes application messages.
 func (c *Consumer) Start(ctx context.Context) error {
+	if c == nil || c.client == nil {
+		return errors.New("kafka consumer is not initialized")
+	}
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+
 	for {
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 
 		fetches := c.client.PollFetches(ctx)
 
-		if ctx.Err() != nil {
-			return ctx.Err()
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 
 		if fetches.IsClientClosed() {
@@ -111,6 +122,13 @@ func (c *Consumer) Start(ctx context.Context) error {
 				return
 			}
 
+			operation := fmt.Sprintf(
+				"application %s",
+				message.ApplicationID,
+			)
+
+			// Process the message once.
+			// If processing fails, do not commit the record.
 			if err := c.handler(ctx, message); err != nil {
 				processingErr = fmt.Errorf(
 					"process application %s: %w",
@@ -120,7 +138,10 @@ func (c *Consumer) Start(ctx context.Context) error {
 				return
 			}
 
-			if err := c.client.CommitRecords(ctx, record); err != nil {
+			// Commit only after successful processing.
+			if err := retryUntilSuccess(ctx, "commit "+operation, func() error {
+				return c.client.CommitRecords(ctx, record)
+			}); err != nil {
 				processingErr = fmt.Errorf(
 					"commit application %s: %w",
 					message.ApplicationID,
@@ -137,5 +158,7 @@ func (c *Consumer) Start(ctx context.Context) error {
 
 // Close closes the Kafka consumer.
 func (c *Consumer) Close() {
-	c.client.Close()
+	if c != nil && c.client != nil {
+		c.client.Close()
+	}
 }

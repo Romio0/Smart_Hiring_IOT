@@ -24,6 +24,8 @@ type ScoreUpdate struct {
 	ScoredAt      time.Time
 }
 
+const ReasonStaleVersion = "STALE_VERSION"
+
 type ScoreApplyResult struct {
 	Applied         bool
 	Reason          string
