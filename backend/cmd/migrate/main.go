@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"log"
+	"os"
 	"time"
 
 	postgresdb "github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/postgres"
@@ -36,4 +37,5 @@ func main() {
 	}
 
 	log.Println("migrations completed successfully")
+	_ = os.Stdout
 }
