@@ -139,47 +139,50 @@ func (h *ScoringApplicationHandler) HandleApplication(
 		return nil
 	}
 
-	candidate := scoring.CandidateInput{
-		CVText: message.CVText,
-		Skills: cloneSkills(message.Skills),
+	if strings.TrimSpace(message.CVText) != "" {
+		app.CVText = message.CVText
 	}
-
+	if len(message.Skills) > 0 {
+		app.Skills = cloneSkills(message.Skills)
+	}
 	if message.YearsExperience != nil {
-		years := *message.YearsExperience
-		candidate.YearsExperience = &years
+		app.YearsExperience = *message.YearsExperience
 	}
-
 	if strings.TrimSpace(message.Education) != "" {
-		education := scoring.NormalizeEducation(message.Education)
-		candidate.Education = &education
+		app.Education = models.EducationLevel(strings.ToUpper(strings.TrimSpace(message.Education)))
 	}
 
-	result, err := scoring.ScoreCandidate(job, candidate)
-	if err != nil {
+	if err := scoring.ScoreApplication(job, app); err != nil {
 		return fmt.Errorf("score application %s: %w", message.ApplicationID, err)
 	}
 
-	// Copy the scoring result into the existing shared Application model.
 	scoredAt := time.Now().UTC()
-	score := result.Score
-	breakdown := result.Breakdown
-	scoredVersion := result.JobVersion
-
-	app.Score = &score
-	app.Breakdown = &breakdown
-	app.MatchedSkills = append([]string{}, result.MatchedSkills...)
-	app.MissingSkills = append([]string{}, result.MissingSkills...)
-	app.KnockedOut = result.KnockedOut
-	app.Skills = append([]string{}, result.Skills...)
-	app.YearsExperience = result.YearsExperience
-	app.Education = result.Education
-	app.ProcessingStatus = models.ProcessingStatusScored
+	if app.ScoredAt != nil {
+		scoredAt = *app.ScoredAt
+	} else {
+		app.ScoredAt = &scoredAt
+	}
+	scoredVersion := job.Version
 	app.ScoredVersion = &scoredVersion
-	app.ScoredAt = &scoredAt
+	app.ProcessingStatus = models.ProcessingStatusScored
 
 	// Persist to PostgreSQL first. A failure here must prevent Kafka commit.
 	if err := h.applications.BatchUpdateScores(ctx, []*models.Application{app}); err != nil {
 		return fmt.Errorf("persist application score: %w", err)
+	}
+
+	var score float64
+	if app.Score != nil {
+		score = *app.Score
+	}
+	var breakdown redisstore.ScoreBreakdown
+	if app.Breakdown != nil {
+		breakdown = redisstore.ScoreBreakdown{
+			Skills:         app.Breakdown.Skills,
+			Experience:     app.Breakdown.Experience,
+			Education:      app.Breakdown.Education,
+			TextSimilarity: app.Breakdown.TextSimilarity,
+		}
 	}
 
 	// Update Redis ranking only after PostgreSQL persistence succeeds.
@@ -188,17 +191,12 @@ func (h *ScoringApplicationHandler) HandleApplication(
 		ApplicationID: app.ApplicationID,
 		Name:          app.Name,
 		Email:         app.Email,
-		Score:         result.Score,
-		Breakdown: redisstore.ScoreBreakdown{
-			Skills:         result.Breakdown.Skills,
-			Experience:     result.Breakdown.Experience,
-			Education:      result.Breakdown.Education,
-			TextSimilarity: result.Breakdown.TextSimilarity,
-		},
-		MatchedSkills: result.MatchedSkills,
-		MissingSkills: result.MissingSkills,
-		KnockedOut:    result.KnockedOut,
-		JobVersion:    int(result.JobVersion),
+		Score:         score,
+		Breakdown:     breakdown,
+		MatchedSkills: app.MatchedSkills,
+		MissingSkills: app.MissingSkills,
+		KnockedOut:    app.KnockedOut,
+		JobVersion:    int(scoredVersion),
 		AppliedAt:     app.AppliedAt,
 		ScoredAt:      scoredAt,
 	})

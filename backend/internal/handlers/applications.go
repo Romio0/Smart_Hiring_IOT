@@ -1,10 +1,12 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime/multipart"
 	"net/http"
 	"net/mail"
@@ -14,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/kafka"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
 )
@@ -25,12 +28,21 @@ const (
 	maxCVTextLength    = 100000
 )
 
+type ApplicationProducer interface {
+	PublishApplication(ctx context.Context, message kafka.ApplicationMessage) error
+}
+
 type ApplicationHandlers struct {
-	repo repositories.ApplicationRepository
+	repo     repositories.ApplicationRepository
+	producer ApplicationProducer
 }
 
 func NewApplicationHandlers(repo repositories.ApplicationRepository) *ApplicationHandlers {
 	return &ApplicationHandlers{repo: repo}
+}
+
+func (h *ApplicationHandlers) SetProducer(producer ApplicationProducer) {
+	h.producer = producer
 }
 
 func (h *ApplicationHandlers) RegisterInto(r *RouteHandlers) {
@@ -40,6 +52,51 @@ func (h *ApplicationHandlers) RegisterInto(r *RouteHandlers) {
 	r.GetApplication = http.HandlerFunc(h.GetApplication)
 	r.ListApplications = http.HandlerFunc(h.ListApplications)
 	r.UpdateApplicationDecision = http.HandlerFunc(h.UpdateApplicationDecision)
+}
+
+func (h *ApplicationHandlers) publishCreatedApplication(r *http.Request, app *models.Application) {
+	if h.producer == nil || app == nil {
+		return
+	}
+
+	var phone string
+	if app.Phone != nil {
+		phone = *app.Phone
+	}
+	var location string
+	if app.Location != nil {
+		location = *app.Location
+	}
+	var yearsExp *float64
+	if app.YearsExperience > 0 {
+		v := app.YearsExperience
+		yearsExp = &v
+	}
+	appliedAt := app.AppliedAt
+	if appliedAt.IsZero() {
+		appliedAt = time.Now().UTC()
+	}
+
+	msg := kafka.ApplicationMessage{
+		ApplicationID: app.ApplicationID,
+		Candidate: kafka.Candidate{
+			Name:     app.Name,
+			Email:    app.Email,
+			Phone:    phone,
+			Location: location,
+		},
+		CVText:          app.CVText,
+		Skills:          app.Skills,
+		YearsExperience: yearsExp,
+		Education:       string(app.Education),
+		SubmittedAt:     &appliedAt,
+		JobID:           app.JobID,
+		ReceivedAt:      time.Now().UTC(),
+	}
+
+	if err := h.producer.PublishApplication(r.Context(), msg); err != nil {
+		log.Printf("publish application %s to kafka: %v", app.ApplicationID, err)
+	}
 }
 
 type candidateInput struct {
@@ -100,11 +157,19 @@ func (in applicationInput) toModel(jobID int64) (*models.Application, error) {
 		appliedAt = in.SubmittedAt.UTC()
 	}
 	return &models.Application{
-		ApplicationID: id, JobID: jobID, Name: name, Email: email,
-		Phone: cleanOptional(in.Candidate.Phone), Location: cleanOptional(in.Candidate.Location),
-		CVText: in.CVText, Skills: in.Skills, YearsExperience: years,
-		Education: education, ProcessingStatus: models.ProcessingStatusQueued,
-		Decision: models.DecisionNew, AppliedAt: appliedAt,
+		ApplicationID:    id,
+		JobID:            jobID,
+		Name:             name,
+		Email:            email,
+		Phone:            cleanOptional(in.Candidate.Phone),
+		Location:         cleanOptional(in.Candidate.Location),
+		CVText:           in.CVText,
+		Skills:           in.Skills,
+		YearsExperience:  years,
+		Education:        education,
+		ProcessingStatus: models.ProcessingStatusQueued,
+		Decision:         models.DecisionNew,
+		AppliedAt:        appliedAt,
 	}, nil
 }
 
@@ -174,6 +239,7 @@ func (h *ApplicationHandlers) CreateApplication(w http.ResponseWriter, r *http.R
 		writeApplicationRepoError(w, err)
 		return
 	}
+	h.publishCreatedApplication(r, app)
 	WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID})
 }
 
@@ -204,13 +270,18 @@ func (h *ApplicationHandlers) BatchApplications(w http.ResponseWriter, r *http.R
 	for i, input := range body.Applications {
 		app, err := input.toModel(jobID)
 		if err != nil {
-
 			app = &models.Application{
-				ApplicationID: strings.TrimSpace(input.ApplicationID), JobID: jobID,
-				Name: strings.TrimSpace(input.Candidate.Name), Email: strings.TrimSpace(input.Candidate.Email),
-				Phone: cleanOptional(input.Candidate.Phone), Location: cleanOptional(input.Candidate.Location),
-				CVText: input.CVText, Skills: input.Skills, Education: input.Education,
-				ProcessingStatus: models.ProcessingStatusQueued, Decision: models.DecisionNew,
+				ApplicationID:    strings.TrimSpace(input.ApplicationID),
+				JobID:            jobID,
+				Name:             strings.TrimSpace(input.Candidate.Name),
+				Email:            strings.TrimSpace(input.Candidate.Email),
+				Phone:            cleanOptional(input.Candidate.Phone),
+				Location:         cleanOptional(input.Candidate.Location),
+				CVText:           input.CVText,
+				Skills:           input.Skills,
+				Education:        input.Education,
+				ProcessingStatus: models.ProcessingStatusQueued,
+				Decision:         models.DecisionNew,
 			}
 			if input.YearsExperience != nil {
 				app.YearsExperience = *input.YearsExperience
@@ -275,7 +346,15 @@ func (h *ApplicationHandlers) UploadApplication(w http.ResponseWriter, r *http.R
 		WriteError(w, http.StatusRequestEntityTooLarge, "CV_TOO_LARGE", "uploaded file exceeds 5 MB")
 		return
 	}
-	input := applicationInput{ApplicationID: r.FormValue("application_id"), Candidate: candidateInput{Name: r.FormValue("name"), Email: r.FormValue("email"), Phone: optionalMultipartValue(r.MultipartForm, "phone"), Location: optionalMultipartValue(r.MultipartForm, "location")}}
+	input := applicationInput{
+		ApplicationID: r.FormValue("application_id"),
+		Candidate: candidateInput{
+			Name:     r.FormValue("name"),
+			Email:    r.FormValue("email"),
+			Phone:    optionalMultipartValue(r.MultipartForm, "phone"),
+			Location: optionalMultipartValue(r.MultipartForm, "location"),
+		},
+	}
 	if ext == ".txt" {
 		if !utf8.Valid(raw) {
 			WriteError(w, http.StatusUnprocessableEntity, "UNREADABLE_CV", "TXT file must contain valid UTF-8 text")
@@ -295,11 +374,22 @@ func (h *ApplicationHandlers) UploadApplication(w http.ResponseWriter, r *http.R
 			writeApplicationRepoError(w, err)
 			return
 		}
+		h.publishCreatedApplication(r, app)
 		WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID})
 		return
 	}
 
-	app := &models.Application{ApplicationID: strings.TrimSpace(input.ApplicationID), JobID: jobID, Name: strings.TrimSpace(input.Candidate.Name), Email: strings.TrimSpace(input.Candidate.Email), Phone: cleanOptional(input.Candidate.Phone), Location: cleanOptional(input.Candidate.Location), ProcessingStatus: models.ProcessingStatusFailed, Decision: models.DecisionNew, AppliedAt: time.Now().UTC()}
+	app := &models.Application{
+		ApplicationID:    strings.TrimSpace(input.ApplicationID),
+		JobID:            jobID,
+		Name:             strings.TrimSpace(input.Candidate.Name),
+		Email:            strings.TrimSpace(input.Candidate.Email),
+		Phone:            cleanOptional(input.Candidate.Phone),
+		Location:         cleanOptional(input.Candidate.Location),
+		ProcessingStatus: models.ProcessingStatusFailed,
+		Decision:         models.DecisionNew,
+		AppliedAt:        time.Now().UTC(),
+	}
 	if app.ApplicationID == "" {
 		app.ApplicationID = fmt.Sprintf("upload-%d", time.Now().UnixNano())
 	}
@@ -472,7 +562,26 @@ func (h *ApplicationHandlers) UpdateApplicationDecision(w http.ResponseWriter, r
 }
 
 func applicationView(a *models.Application, rank *int64) map[string]any {
-	return map[string]any{"application_id": a.ApplicationID, "job_id": a.JobID, "candidate": map[string]any{"name": a.Name, "email": a.Email, "phone": a.Phone, "location": a.Location}, "skills": a.Skills, "years_experience": a.YearsExperience, "education": a.Education, "processing_status": a.ProcessingStatus, "score": a.Score, "rank": rank, "breakdown": a.Breakdown, "matched_skills": a.MatchedSkills, "missing_skills": a.MissingSkills, "knocked_out": a.KnockedOut, "decision": a.Decision, "job_version": a.JobVersion, "scored_version": a.ScoredVersion, "applied_at": a.AppliedAt, "scored_at": a.ScoredAt}
+	return map[string]any{
+		"application_id":    a.ApplicationID,
+		"job_id":            a.JobID,
+		"candidate":         map[string]any{"name": a.Name, "email": a.Email, "phone": a.Phone, "location": a.Location},
+		"skills":            a.Skills,
+		"years_experience":  a.YearsExperience,
+		"education":         a.Education,
+		"processing_status": a.ProcessingStatus,
+		"score":             a.Score,
+		"rank":              rank,
+		"breakdown":         a.Breakdown,
+		"matched_skills":    a.MatchedSkills,
+		"missing_skills":    a.MissingSkills,
+		"knocked_out":       a.KnockedOut,
+		"decision":          a.Decision,
+		"job_version":       a.JobVersion,
+		"scored_version":    a.ScoredVersion,
+		"applied_at":        a.AppliedAt,
+		"scored_at":         a.ScoredAt,
+	}
 }
 
 func writeApplicationRepoError(w http.ResponseWriter, err error) {
