@@ -4,7 +4,7 @@
 ===================================== */
 
 // Keep true while backend integration is not ready.
-const DEMO_MODE = true;
+const DEMO_MODE = false;
 
 // Demo jobs for frontend testing.
 let jobs = [
@@ -112,7 +112,7 @@ function displayJobs(jobList) {
         idCell.textContent = job.job_id;
         titleCell.textContent = job.title;
         locationCell.textContent = job.location || "Not specified";
-        applicationsCell.textContent = job.applications_count ?? 0;
+      applicationsCell.textContent = job.counters?.received ?? job.applications_count ?? 0;
 
         const statusBadge = document.createElement("span");
 
@@ -191,130 +191,94 @@ function filterJobs() {
 /* =====================================
    Create New Job
 ===================================== */
-
-function createJob(event) {
-
+async function createJob(event) {
     event.preventDefault();
 
-    const newJob = {
+    const isRemote = document.getElementById("job-remote").checked;
+    const locationValue = document.getElementById("job-location").value.trim();
 
-        job_id: Number(
-            document.getElementById("job-id").value
-        ),
-
+    const payload = {
+        job_id: Number(document.getElementById("job-id").value),
         title: document.getElementById("job-title").value.trim(),
-
-        location: document.getElementById("job-remote").checked
-            ? "Remote"
-            : document.getElementById("job-location").value.trim(),
-
-        status: "OPEN",
-
-        applications_count: 0,
-
-        // Additional form data for later API integration.
-        description:
-            document.getElementById("job-description").value.trim(),
-
-        minimum_experience: Number(
-            document.getElementById("job-experience").value
-        ),
-
-        education:
-            document.getElementById("job-education").value,
-
-        top_n: Number(
-            document.getElementById("job-top-n").value
-        ),
-
-        required_skills:
-            document.getElementById("required-skills").value
-                .split(",")
-                .map(skill => skill.trim())
-                .filter(Boolean),
-
-        nice_to_have_skills:
-            document.getElementById("nice-skills").value
-                .split(",")
-                .map(skill => skill.trim())
-                .filter(Boolean),
-
-        blind_review:
-            document.getElementById("job-blind-review").checked
+        description: document.getElementById("job-description").value.trim(),
+        location: isRemote ? "Remote" : (locationValue || null),
+        remote: isRemote,
+        min_years_experience: Number(document.getElementById("job-experience").value),
+        min_education: document.getElementById("job-education").value,
+        top_n: Number(document.getElementById("job-top-n").value),
+        required_skills: document.getElementById("required-skills").value
+            .split(",")
+            .map(skill => skill.trim())
+            .filter(Boolean)
+            .map(name => ({ name, weight: 1 })),
+        nice_to_have_skills: document.getElementById("nice-skills").value
+            .split(",")
+            .map(skill => skill.trim())
+            .filter(Boolean),
+        blind_review: document.getElementById("job-blind-review").checked
     };
 
-    const alreadyExists = jobs.some(
-        job => job.job_id === newJob.job_id
-    );
-
+    const alreadyExists = jobs.some(job => job.job_id === payload.job_id);
     if (alreadyExists) {
         showMessage("This Job ID already exists.");
         return;
     }
 
-    if (DEMO_MODE) {
+    try {
+        showMessage("Creating job...");
+        await api.post("/jobs", payload);
 
-        jobs.unshift(newJob);
+        // بنعيد تحميل القائمة من السيرفر عشان نجيب الـ Job كاملة بالـ status والـ counters
+        const data = await api.get("/jobs");
+        jobs = Array.isArray(data) ? data : (data?.jobs || []);
 
         jobForm.reset();
-
         jobFormSection.classList.add("hidden");
-
         displayJobStatistics();
         filterJobs();
-
-        showMessage("Job created successfully (Demo Mode).");
-
-    } else {
-
-        showMessage(
-            "Connect the verified create-job API request before disabling Demo Mode."
-        );
+        showMessage("Job created successfully.");
+    } catch (error) {
+        showMessage(`Failed to create job: ${error.message}`);
     }
 }
-
-
 /* =====================================
    Close Job
 ===================================== */
-
-function closeJob(jobId) {
-
+async function closeJob(jobId) {
     const confirmed = window.confirm(
         `Are you sure you want to close Job ${jobId}?`
     );
-
-    if (!confirmed) {
-        return;
-    }
+    if (!confirmed) return;
 
     if (DEMO_MODE) {
-
-        const job = jobs.find(
-            item => item.job_id === jobId
-        );
-
+        const job = jobs.find(item => item.job_id === jobId);
         if (!job) {
             showMessage("Job not found.");
             return;
         }
-
         job.status = "CLOSED";
+        displayJobStatistics();
+        filterJobs();
+        showMessage("Job closed successfully (Demo Mode).");
+        return;
+    }
+
+    try {
+        showMessage("Closing job...");
+        await api.post(`/jobs/${jobId}/close`, {});
+
+        const job = jobs.find(item => item.job_id === jobId);
+        if (job) {
+            job.status = "CLOSED";
+        }
 
         displayJobStatistics();
         filterJobs();
-
-        showMessage("Job closed successfully (Demo Mode).");
-
-    } else {
-
-        showMessage(
-            "Connect the verified close-job API request before disabling Demo Mode."
-        );
+        showMessage("Job closed successfully.");
+    } catch (error) {
+        showMessage(`Failed to close job: ${error.message}`);
     }
 }
-
-
 /* =====================================
    Event Listeners
 ===================================== */
@@ -357,17 +321,29 @@ jobsTable.addEventListener("click", event => {
 
     closeJob(Number(button.dataset.jobId));
 });
-
-
 /* =====================================
    Initialize Page
 ===================================== */
+async function initializeJobsPage() {
+    if (DEMO_MODE) {
+        displayJobStatistics();
+        displayJobs(jobs);
+        return;
+    }
 
-function initializeJobsPage() {
+    try {
+        showMessage("Loading jobs...");
+        const data = await api.get("/jobs");
 
-    displayJobStatistics();
+        // بيغطي لو الباك إند رجّع Array مباشرة أو object زي { jobs: [...] }
+        jobs = Array.isArray(data) ? data : (data?.jobs || data?.data || []);
 
-    displayJobs(jobs);
+        displayJobStatistics();
+        displayJobs(jobs);
+        showMessage("");
+    } catch (error) {
+        showMessage(`Failed to load jobs: ${error.message}`);
+    }
 }
 
 initializeJobsPage();
