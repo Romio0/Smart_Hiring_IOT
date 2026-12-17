@@ -193,11 +193,7 @@ func main() {
 
 	log.Println("Rescore coordinator initialized")
 
-	server := &http.Server{
-		Addr:              fmt.Sprintf(":%d", cfg.Port),
-		Handler:           securedRouter,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
+	
 
 	if webhookURL := os.Getenv("WEBHOOK_URL"); webhookURL != "" {
 		go webhooks.Start(rootCtx, store.Client(), webhookURL)
