@@ -52,10 +52,10 @@ func TestConsumerProcessesAndRetriesApplication(t *testing.T) {
 		time.Now().UnixNano(),
 	)
 
-	// First attempt: the handler fails for the target message.
-	firstAttempt := make(chan struct{}, 1)
+	attempts := make(chan int, 4)
+	calls := 0
 
-	handlerFails := func(
+	handler := func(
 		ctx context.Context,
 		msg ApplicationMessage,
 	) error {
@@ -63,92 +63,46 @@ func TestConsumerProcessesAndRetriesApplication(t *testing.T) {
 			return nil
 		}
 
-		firstAttempt <- struct{}{}
-		return errors.New("simulated processing failure")
-	}
-
-	firstConsumer, err := newConsumer(
-		brokers,
-		groupID,
-		handlerFails,
-	)
-	if err != nil {
-		t.Fatalf("create first consumer: %v", err)
-	}
-
-	firstCtx, cancelFirst := context.WithTimeout(
-		context.Background(),
-		20*time.Second,
-	)
-
-	firstResult := make(chan error, 1)
-
-	go func() {
-		firstResult <- firstConsumer.Start(firstCtx)
-	}()
-
-	select {
-	case <-firstAttempt:
-		// Target message reached the handler.
-	case err := <-firstResult:
-		t.Fatalf("consumer stopped before processing target: %v", err)
-	case <-firstCtx.Done():
-		t.Fatal("timeout waiting for first processing attempt")
-	}
-
-	select {
-	case err := <-firstResult:
-		if err == nil {
-			t.Fatal("expected processing error, got nil")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("consumer did not return after handler failure")
-	}
-
-	cancelFirst()
-	firstConsumer.Close()
-
-	// Second attempt: the same message should be received again.
-	secondAttempt := make(chan struct{}, 1)
-
-	handlerSucceeds := func(
-		ctx context.Context,
-		msg ApplicationMessage,
-	) error {
-		if msg.ApplicationID == applicationID {
-			secondAttempt <- struct{}{}
+		calls++
+		attempts <- calls
+		if calls == 1 {
+			return errors.New("simulated processing failure")
 		}
 		return nil
 	}
 
-	secondConsumer, err := newConsumer(
+	consumer, err := newConsumer(
 		brokers,
 		groupID,
-		handlerSucceeds,
+		handler,
 	)
 	if err != nil {
-		t.Fatalf("create second consumer: %v", err)
+		t.Fatalf("create consumer: %v", err)
 	}
-	defer secondConsumer.Close()
+	defer consumer.Close()
 
-	secondCtx, cancelSecond := context.WithTimeout(
+	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		20*time.Second,
 	)
-	defer cancelSecond()
+	defer cancel()
 
-	secondResult := make(chan error, 1)
+	result := make(chan error, 1)
 
 	go func() {
-		secondResult <- secondConsumer.Start(secondCtx)
+		result <- consumer.Start(ctx)
 	}()
 
-	select {
-	case <-secondAttempt:
-		// The uncommitted message was received again.
-	case err := <-secondResult:
-		t.Fatalf("second consumer stopped unexpectedly: %v", err)
-	case <-secondCtx.Done():
-		t.Fatal("message was not received again after processing failure")
+	for want := 1; want <= 2; want++ {
+		select {
+		case got := <-attempts:
+			if got != want {
+				t.Fatalf("attempt = %d, want %d", got, want)
+			}
+		case err := <-result:
+			t.Fatalf("consumer stopped instead of retrying: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("timeout waiting for attempt %d", want)
+		}
 	}
 }

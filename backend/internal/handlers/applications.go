@@ -30,6 +30,7 @@ type ApplicationHandlers struct {
 	repo      repositories.ApplicationRepository
 	publisher ApplicationPublisher
 	store     ApplicationStore
+	syncJob   JobSyncer
 }
 
 func NewApplicationHandlers(repo repositories.ApplicationRepository) *ApplicationHandlers {
@@ -177,7 +178,7 @@ func (h *ApplicationHandlers) CreateApplication(w http.ResponseWriter, r *http.R
 		writeApplicationRepoError(w, err)
 		return
 	}
-	if !h.queue(w, r, []*models.Application{app}) {
+	if !h.queue(w, r, []*models.Application{app}, true) {
 		return
 	}
 	WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID})
@@ -232,7 +233,7 @@ func (h *ApplicationHandlers) BatchApplications(w http.ResponseWriter, r *http.R
 		writeApplicationRepoError(w, err)
 		return
 	}
-	if !h.queue(w, r, result.AcceptedApplications) {
+	if !h.queue(w, r, result.AcceptedApplications, false) {
 		return
 	}
 	WriteJSON(w, http.StatusAccepted, result)
@@ -308,7 +309,7 @@ func (h *ApplicationHandlers) UploadApplication(w http.ResponseWriter, r *http.R
 			writeApplicationRepoError(w, err)
 			return
 		}
-		if !h.queue(w, r, []*models.Application{app}) {
+		if !h.queue(w, r, []*models.Application{app}, true) {
 			return
 		}
 		WriteJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "application_id": app.ApplicationID})
@@ -447,9 +448,14 @@ func (h *ApplicationHandlers) ListApplications(w http.ResponseWriter, r *http.Re
 		writeApplicationRepoError(w, err)
 		return
 	}
+	ranks := h.ranks(r.Context(), jobID, apps)
 	views := make([]map[string]any, 0, len(apps))
 	for i := range apps {
-		views = append(views, applicationView(&apps[i], h.rank(r.Context(), &apps[i])))
+		var rank *int64
+		if value, ok := ranks[apps[i].ApplicationID]; ok {
+			rank = &value
+		}
+		views = append(views, applicationView(&apps[i], rank))
 	}
 	WriteJSON(w, http.StatusOK, map[string]any{"job_id": jobID, "total": total, "limit": filter.Limit, "offset": filter.Offset, "applications": views})
 }
@@ -510,6 +516,8 @@ func writeApplicationRepoError(w http.ResponseWriter, err error) {
 		WriteError(w, http.StatusConflict, "DUPLICATE_APPLICATION", "candidate already applied to this job")
 	case errors.Is(err, repositories.ErrApplicationAlreadyExists):
 		WriteError(w, http.StatusConflict, "DUPLICATE_APPLICATION", "application_id already exists")
+	case errors.As(err, &validation) && validation.Code == "CV_TOO_LARGE":
+		WriteError(w, http.StatusRequestEntityTooLarge, "CV_TOO_LARGE", "cv_text exceeds 100000 characters")
 	case errors.As(err, &validation):
 		WriteError(w, http.StatusUnprocessableEntity, validation.Code, "invalid application")
 	case errors.Is(err, repositories.ErrInvalidInput):
