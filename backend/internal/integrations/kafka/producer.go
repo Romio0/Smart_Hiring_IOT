@@ -72,6 +72,52 @@ func (p *Producer) PublishApplication(
 	return nil
 }
 
+// PublishApplications publishes multiple applications in one Kafka batch.
+func (p *Producer) PublishApplications(
+	ctx context.Context,
+	messages []ApplicationMessage,
+) error {
+	if p == nil || p.client == nil {
+		return errors.New("Kafka producer is not initialized")
+	}
+
+	if ctx == nil {
+		return errors.New("context is required")
+	}
+
+	if len(messages) == 0 {
+		return nil
+	}
+
+	records := make([]*kgo.Record, 0, len(messages))
+
+	// Validate and encode all messages before publishing.
+	for i, message := range messages {
+		payload, err := EncodeApplicationMessage(message)
+		if err != nil {
+			return fmt.Errorf(
+				"encode application at batch index %d: %w",
+				i,
+				err,
+			)
+		}
+
+		records = append(records, &kgo.Record{
+			Topic: p.topic,
+			Key:   []byte(message.ApplicationID),
+			Value: payload,
+		})
+	}
+
+	results := p.client.ProduceSync(ctx, records...)
+
+	if err := results.FirstErr(); err != nil {
+		return fmt.Errorf("publish application batch: %w", err)
+	}
+
+	return nil
+}
+
 // Close closes the Kafka producer.
 func (p *Producer) Close() {
 	p.client.Close()
