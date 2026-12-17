@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/kafka"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/integrations/redis"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/models"
 	"github.com/Romio0/Smart_Hiring_IOT/backend/internal/repositories"
@@ -36,10 +37,14 @@ type JobCache interface {
 	DeleteJob(context.Context, int64) (int64, error)
 	GetJobCounters(context.Context, int64) (*redis.JobCounters, error)
 }
+type RescorePublisher interface {
+	PublishRescore(context.Context, kafka.RescoreMessage) error
+}
 
 type JobHandlers struct {
-	repo  JobStore
-	cache JobCache
+	repo             JobStore
+	cache            JobCache
+	rescorePublisher RescorePublisher
 }
 
 func NewJobHandlers(repo JobStore, caches ...JobCache) *JobHandlers {
@@ -49,6 +54,9 @@ func NewJobHandlers(repo JobStore, caches ...JobCache) *JobHandlers {
 	}
 	return h
 }
+func (h *JobHandlers) SetRescorePublisher(publisher RescorePublisher) {
+	h.rescorePublisher = publisher
+}
 
 func (h *JobHandlers) RegisterInto(rh *RouteHandlers) {
 	rh.CreateJob = http.HandlerFunc(h.CreateJob)
@@ -57,6 +65,7 @@ func (h *JobHandlers) RegisterInto(rh *RouteHandlers) {
 	rh.UpdateJob = http.HandlerFunc(h.UpdateJob)
 	rh.CloseJob = http.HandlerFunc(h.CloseJob)
 	rh.DeleteJob = http.HandlerFunc(h.DeleteJob)
+	rh.RescoreJob = http.HandlerFunc(h.RescoreJob)
 }
 
 type jobRequest struct {
@@ -141,6 +150,7 @@ func (h *JobHandlers) CreateJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
 	WriteJSON(w, http.StatusCreated, map[string]any{"status": "created", "job_id": job.JobID, "version": job.Version})
 }
 
@@ -237,6 +247,44 @@ func (h *JobHandlers) GetJob(w http.ResponseWriter, r *http.Request) {
 		view.ChangeSeq = counters.ChangeSeq
 	}
 	WriteJSON(w, 200, view)
+}
+
+func (h *JobHandlers) RescoreJob(w http.ResponseWriter, r *http.Request) {
+	id, ok := jobIDFromPath(w, r)
+	if !ok {
+		return
+	}
+
+	job, err := h.repo.GetByID(r.Context(), id)
+	if err != nil {
+		if errors.Is(err, repositories.ErrJobNotFound) {
+			WriteError(w, http.StatusNotFound, "JOB_NOT_FOUND", "job not found")
+		} else {
+			WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to fetch job")
+		}
+		return
+	}
+
+	if h.rescorePublisher == nil {
+		WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "rescore publisher is unavailable")
+		return
+	}
+
+	message := kafka.RescoreMessage{
+		JobID:   job.JobID,
+		Version: job.Version,
+	}
+
+	if err := h.rescorePublisher.PublishRescore(r.Context(), message); err != nil {
+		WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "failed to publish rescore request")
+		return
+	}
+
+	WriteJSON(w, http.StatusAccepted, map[string]any{
+		"status":  "accepted",
+		"job_id":  job.JobID,
+		"version": job.Version,
+	})
 }
 
 func (h *JobHandlers) UpdateJob(w http.ResponseWriter, r *http.Request) {
@@ -444,6 +492,24 @@ func (h *JobHandlers) UpdateJob(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	if rescoring {
+		if h.rescorePublisher == nil {
+			WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "job was updated but rescore publisher is unavailable")
+			return
+		}
+
+		message := kafka.RescoreMessage{
+			JobID:   updated.JobID,
+			Version: updated.Version,
+		}
+
+		if err := h.rescorePublisher.PublishRescore(r.Context(), message); err != nil {
+			WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "job was updated but rescore request could not be published")
+			return
+		}
+	}
+
 	WriteJSON(w, 200, map[string]any{"status": "updated", "job_id": id, "version": updated.Version, "rescoring": rescoring})
 }
 
